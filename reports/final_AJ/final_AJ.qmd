@@ -854,7 +854,156 @@ silhouette scores show that the boundaries between shapes are soft.
 
 ## Spelling and popularity period: ridge regression
 
-<!-- TODO -->
+**Aim.** @fig-endings suggests that the letters of a name are linked to
+the period in which it was popular. We test whether this link is strong
+enough to **predict** that period for names the model has never seen.
+
+**Target and data.** For each national name–sex series with at least 1,000
+babies in total, the target is its **average birth year**, weighting each
+year by its number of babies. For example, a name given mostly in the 1950s
+has a target near 1955. The target describes when the name was popular,
+not the age of any particular person.
+
+**Features.** We describe each name by its **character n-grams**, the
+sequences of 1 to 4 consecutive letters it contains, with a marker for the
+start and end of the name. *Jayden*, for instance, contains `j`, `ja`,
+`ay`, `den`, `en_` (where `_` marks the end), and so on. Each n-gram becomes
+a 0/1 variable, so there are thousands of correlated features. We add the
+recorded sex as one more 0/1 variable.
+
+**Model.** **Ridge regression** is a linear regression with an L2 penalty:
+it shrinks the coefficients towards zero, which prevents overfitting when
+there are many correlated features. The strength of the penalty (α) and
+the maximum n-gram length are chosen by five-fold cross-validation on the
+training set only.
+
+**Validation.** We keep 20% of the names aside as a test set. Both sexes of
+a spelling always fall in the same set, so the test measures performance
+on **unseen spellings**. We compare the model's mean absolute error (MAE),
+in years, with two simple baselines: predicting the average of the
+training set, and predicting the average for names with the same sex and
+final letter.
+
+```{python}
+#| label: ridge
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.model_selection import GroupShuffleSplit, GroupKFold, GridSearchCV
+from sklearn.metrics import mean_absolute_error, r2_score
+
+# One row per name–sex series: total babies and baby-weighted average birth year.
+nat["year_x_count"] = nat["year"] * nat["count"]
+names = nat.groupby(["name", "sex"], observed=True)[["count", "year_x_count"]].sum().reset_index()
+names["mean_year"] = names["year_x_count"] / names["count"]
+names = names[names["count"] >= 1000].reset_index(drop=True)
+names["name"] = names["name"].astype(str)
+names["sex"] = names["sex"].astype(str)
+
+# Train/test split by name, so both sexes of a spelling stay in the same set.
+splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=2026)
+train_idx, test_idx = next(splitter.split(names, groups=names["name"]))
+train, test = names.iloc[train_idx], names.iloc[test_idx]
+
+# Features: 0/1 character n-grams of the name (char_wb adds start/end markers) + sex.
+features = ColumnTransformer([
+    ("ngrams", CountVectorizer(analyzer="char_wb", binary=True, min_df=5), "name"),
+    ("sex", OneHotEncoder(), ["sex"]),
+])
+pipeline = Pipeline([("features", features), ("ridge", Ridge())])
+
+# Choose n-gram length and penalty by 5-fold cross-validation, grouped by name.
+search = GridSearchCV(
+    pipeline,
+    {"features__ngrams__ngram_range": [(1, 2), (1, 3), (1, 4)],
+     "ridge__alpha": [0.3, 1, 3, 10, 30, 100]},
+    cv=GroupKFold(n_splits=5), scoring="neg_mean_absolute_error",
+)
+search.fit(train[["name", "sex"]], train["mean_year"], groups=train["name"])
+best = search.best_params_
+test = test.assign(predicted=search.predict(test[["name", "sex"]]))
+
+# Baselines, both estimated on the training set only.
+train_mean = train["mean_year"].mean()
+by_letter = (train.assign(last=train["name"].str[-1].str.lower())
+             .groupby(["sex", "last"])["mean_year"].mean())
+test["letter_baseline"] = [by_letter.get((sex, name[-1].lower()), train_mean)
+                           for sex, name in zip(test["sex"], test["name"])]
+
+scores = pd.DataFrame({
+    "Model": ["Training average (baseline)", "Same sex and final letter (baseline)",
+              "Ridge regression on n-grams"],
+    "MAE (years)": [mean_absolute_error(test["mean_year"], np.full(len(test), train_mean)),
+                    mean_absolute_error(test["mean_year"], test["letter_baseline"]),
+                    mean_absolute_error(test["mean_year"], test["predicted"])],
+    "R²": [r2_score(test["mean_year"], np.full(len(test), train_mean)),
+           r2_score(test["mean_year"], test["letter_baseline"]),
+           r2_score(test["mean_year"], test["predicted"])],
+})
+ridge_mae = scores["MAE (years)"].iloc[2]
+```
+
+```{python}
+#| label: tbl-ridge
+#| tbl-cap: "Test-set performance on unseen spellings. MAE: mean absolute error between predicted and actual average birth year. R²: share of the variance in average birth year explained."
+Markdown(scores.to_markdown(index=False, floatfmt=".2f"))
+```
+
+```{python}
+#| label: fig-ridge
+#| fig-cap: "Ridge regression on name spelling. A: predicted versus actual average birth year for test-set names (dashed line = perfect prediction). B: the ten n-grams that push the prediction most towards earlier and later years (_ marks the start or end of a name)."
+fitted = search.best_estimator_
+coefs = pd.Series(fitted.named_steps["ridge"].coef_,
+                  index=fitted.named_steps["features"].get_feature_names_out())
+ngram_coefs = coefs[coefs.index.str.startswith("ngrams__")]
+ngram_coefs.index = ngram_coefs.index.str.replace("ngrams__", "").str.replace(" ", "_")
+extremes = pd.concat([ngram_coefs.nsmallest(10), ngram_coefs.nlargest(10).iloc[::-1]])
+
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.6), gridspec_kw={"width_ratios": [1.1, 1]})
+a.scatter(test["mean_year"], test["predicted"], s=6, alpha=0.35, color="#55799f", lw=0)
+a.plot([1900, 2025], [1900, 2025], color="#c0602b", ls="--", lw=1)
+a.set(title="A. Predicted vs actual (test set)", xlabel="Actual average birth year",
+      ylabel="Predicted average birth year", xlim=(1895, 2030), ylim=(1895, 2030))
+
+colors = ["#2f5f8a" if c < 0 else "#c0602b" for c in extremes]
+b.barh(extremes.index, extremes, color=colors)
+b.axvline(0, color="#555555", lw=0.8)
+b.set(title="B. Strongest spelling signals", xlabel="Effect on predicted year (years)")
+b.tick_params(axis="y", labelsize=8.5)
+b.grid(axis="y", visible=False)
+fig.tight_layout()
+plt.show()
+```
+
+**Results.** Cross-validation selects n-grams of up to
+`{python} best["features__ngrams__ngram_range"][1]` letters and a penalty
+α = `{python} best["ridge__alpha"]`. On the
+`{python} f"{len(test):,}"` test names, the model predicts the average
+birth year with a mean error of
+**`{python} f"{ridge_mae:.1f}"` years** (@tbl-ridge), compared with
+`{python} f"{scores['MAE (years)'].iloc[0]:.1f}"` years for the training
+average and `{python} f"{scores['MAE (years)'].iloc[1]:.1f}"` years for the
+final-letter baseline. Spelling alone therefore explains about
+`{python} f"{scores['R²'].iloc[2]:.0%}"` of the variation in when names
+were popular, while the final letter alone explains only
+`{python} f"{scores['R²'].iloc[1]:.0%}"`.
+
+Panel B shows the letter patterns with the strongest effect. Endings
+such as *-ssie*, *-nnie* and *-tha* (as in *Bessie*, *Minnie*, *Martha*)
+pull the prediction about 20 years earlier, while patterns such as *hud*
+(*Hudson*), *x* (*Jaxon*, *Paxton*) and *jor* (*Jordyn*) pull it later.
+Panel A shows the main weakness: predictions are pulled towards the
+middle, so the earliest names are predicted too late and the most recent
+too early. This is expected from a penalised linear model trained on a
+sample where most names peak after 1980.
+
+This answers the second part of RQ1: **spelling carries real information
+about a name's period**, well beyond its final letter. The model does not
+explain *why* these patterns change, and an error of about
+`{python} f"{ridge_mae:.0f}"` years means the prediction is a rough
+indication of period, not a precise date.
 
 ## State profiles: hierarchical clustering
 
