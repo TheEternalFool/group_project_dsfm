@@ -458,12 +458,14 @@ was popular. Section 4.2 tests this with a predictive model.
 from scipy.spatial.distance import jensenshannon
 
 # Every five years and for each sex, compare each state's name distribution
-# with the rest of the US, on the 500 most common names of that year and sex.
+# with the rest of the US, on the 100 most common names of that year and sex.
+# A short list keeps names that are published (≥ 5 babies) even in small states.
+VOCAB = 100
 rows = []
 for (year, sex), group in st[st["year"] % 5 == 0].groupby(["year", "sex"], observed=True):
     counts = group.pivot_table(index="state", columns="name", values="count",
                                aggfunc="sum", fill_value=0, observed=True)
-    counts = counts[counts.sum().nlargest(500).index]
+    counts = counts[counts.sum().nlargest(VOCAB).index]
     for state in counts.index:
         rest_of_us = counts.drop(state).sum()
         distance = jensenshannon(counts.loc[state], rest_of_us, base=2)
@@ -475,8 +477,10 @@ div_median = divergence.groupby("year")["jsd"].median()
 ```
 
 **How @fig-divergence is built.** Every five years and separately for each
-sex, we take the 500 most common names in the state data. For each state we
-compare two distributions over those names: the state's own babies and the
+sex, we take the 100 most common names in the state data. We use a short
+list because a name is only published when a state has at least five babies
+with it: with a long list, small states would show many artificial zeros.
+For each state we compare two distributions over those names: the state's own babies and the
 babies of all other states combined. The comparison uses the
 **Jensen–Shannon distance** (JSD), which is 0 when the two distributions
 are identical and 1 when they share no names. A falling line means that
@@ -484,7 +488,7 @@ states name their children more like the rest of the country.
 
 ```{python}
 #| label: fig-divergence
-#| fig-cap: "Jensen–Shannon distance between each state and the rest of the US on the 500 most common names, every five years: median across the 51 states/DC (line) and middle 50% (band). The period before 1937 has less complete coverage."
+#| fig-cap: "Jensen–Shannon distance between each state and the rest of the US on the 100 most common names, every five years: median across the 51 states/DC (line) and middle 50% (band). The period before 1937 has less complete coverage."
 fig, ax = plt.subplots()
 for sex in ["F", "M"]:
     s = div_trend.xs(sex, level="sex")
@@ -500,12 +504,14 @@ plt.show()
 **State naming profiles became more similar.** The median distance falls
 from `{python} f"{div_median.loc[1930]:.2f}"` in 1930 to
 `{python} f"{div_median.loc[1985]:.2f}"` in 1985, a decline of
-`{python} f"{1 - div_median.loc[1985] / div_median.loc[1930]:.0%}"`, and
-drifts lower to `{python} f"{div_median.loc[2025]:.2f}"` in 2025. States
-have therefore converged towards a common national pattern, most strongly
-in the mid-twentieth century. Small states have fewer babies, so their
-distributions are noisier and their distances somewhat higher; this
-affects the level of the lines more than their trend.
+`{python} f"{1 - div_median.loc[1985] / div_median.loc[1930]:.0%}"`.
+Since then it has changed little: it rises slightly around 2000 and is
+`{python} f"{div_median.loc[2025]:.2f}"` in 2025. States have therefore
+converged towards a common national pattern, mainly in the mid-twentieth
+century. Small states have fewer babies, so their
+distributions are noisier and their distances somewhat higher; the short
+name list reduces this effect but does not remove it, and it affects the
+level of the lines more than their trend.
 
 ```{python}
 #| label: distinctive
@@ -938,7 +944,7 @@ scores = pd.DataFrame({
     "MAE (years)": [mean_absolute_error(test["mean_year"], np.full(len(test), train_mean)),
                     mean_absolute_error(test["mean_year"], test["letter_baseline"]),
                     mean_absolute_error(test["mean_year"], test["predicted"])],
-    "R²": [r2_score(test["mean_year"], np.full(len(test), train_mean)),
+    "R²": [0.0,  # predicting a constant explains none of the variance
            r2_score(test["mean_year"], test["letter_baseline"]),
            r2_score(test["mean_year"], test["predicted"])],
 })
@@ -1007,7 +1013,146 @@ indication of period, not a precise date.
 
 ## State profiles: hierarchical clustering
 
-<!-- TODO -->
+**Aim.** @fig-divergence shows that states became more similar to the
+rest of the country, but not whether they form **regional groups**, or
+whether such groups persist over time. Hierarchical clustering answers
+this by grouping states whose naming profiles are closest to each other.
+
+**Method.** For each decade we build one **naming profile** per state: the
+share of the state's girls given each of the decade's 100 most common girls'
+names, followed by the same for boys (each half weighted equally). We
+measure how different two states are with the same Jensen–Shannon distance
+as in @fig-divergence, now computed for every pair of states. **Average-linkage
+hierarchical clustering** starts with each state on its own and repeatedly
+merges the two groups with the smallest average distance between their
+members. The result is a tree (*dendrogram*); cutting it gives groups of
+states. We cut each decade's tree into five groups.
+
+**Validation.** The *cophenetic correlation* measures how faithfully the
+tree preserves the original distances (1 = perfectly). To test whether the
+groups persist, we compare the grouping of each decade with the previous
+one using the adjusted Rand index (ARI: 1 = the same groups, 0 = no more
+agreement than chance). As a robustness check, we repeat the 2010s
+clustering with only the top 50 names.
+
+```{python}
+#| label: hclust
+from scipy.spatial.distance import pdist
+from scipy.cluster.hierarchy import linkage, fcluster, cophenet, dendrogram
+
+st["decade"] = st["year"] // 10 * 10
+
+def state_profiles(decade, n_names=VOCAB):
+    """One row per state: shares of its top girls' names, then top boys' names."""
+    halves = []
+    for sex in ["F", "M"]:
+        rows = st[(st["decade"] == decade) & (st["sex"] == sex)]
+        counts = rows.pivot_table(index="state", columns="name", values="count",
+                                  aggfunc="sum", fill_value=0, observed=True)
+        counts = counts[counts.sum().nlargest(n_names).index]
+        halves.append(counts.div(counts.sum(axis=1), axis=0) / 2)  # each half sums to 0.5
+    return pd.concat(halves, axis=1, keys=["F", "M"])
+
+def cluster_states(decade, n_names=VOCAB, n_groups=5):
+    profiles = state_profiles(decade, n_names)
+    distances = pdist(profiles.to_numpy(), metric=lambda u, v: jensenshannon(u, v, base=2))
+    tree = linkage(distances, method="average")
+    groups = pd.Series(fcluster(tree, n_groups, criterion="maxclust"), index=profiles.index)
+    return tree, distances, groups
+
+DECADES = range(1920, 2020, 10)  # complete decades with good coverage
+results = {decade: cluster_states(decade) for decade in DECADES}
+groups = {decade: result[2] for decade, result in results.items()}
+coph = {decade: cophenet(tree, dist)[0] for decade, (tree, dist, _) in results.items()}
+persistence = pd.Series({decade: adjusted_rand_score(groups[decade - 10], groups[decade])
+                         for decade in DECADES if decade - 10 in groups})
+robust_2010 = adjusted_rand_score(groups[2010], cluster_states(2010, n_names=50)[2])
+
+# Name each group after a reference state it contains, so colours match across decades.
+REGIONS = [("MS", "South"), ("IA", "Midwest and West"), ("NY", "Northeast"), ("NM", "Southwest")]
+REGION_COLORS = {"South": "#c0602b", "Midwest and West": "#6a9a4a", "Northeast": "#2f5f8a",
+                 "Southwest": "#d9a33f", "Other": "#bbbbbb"}
+
+def name_groups(g):
+    """A group takes the name of the first reference state it contains."""
+    names = {}
+    for anchor, region in REGIONS:
+        names.setdefault(g[anchor], region)
+    return g.map(lambda number: names.get(number, "Other"))
+
+regions = {decade: name_groups(g) for decade, g in groups.items()}
+```
+
+```{python}
+#| label: fig-dendrogram
+#| fig-cap: "Average-linkage dendrogram of state naming profiles in the 2010s (Jensen–Shannon distance on the top 100 girls' and boys' names). Leaf colours show the five groups, named as in @fig-state-clusters."
+tree_2010 = results[2010][0]
+region_2010 = regions[2010]
+fig, ax = plt.subplots(figsize=(11, 4))
+dendro = dendrogram(tree_2010, labels=list(groups[2010].index), ax=ax,
+                    color_threshold=0, above_threshold_color="#888888", leaf_font_size=8.5)
+for label in ax.get_xticklabels():
+    label.set_color(REGION_COLORS[region_2010[label.get_text()]])
+    label.set_fontweight("bold")
+ax.set(ylabel="Jensen–Shannon distance")
+ax.grid(axis="x", visible=False)
+plt.show()
+```
+
+```{python}
+#| label: fig-state-clusters
+#| fig-cap: "Groups of states with similar naming profiles in four decades (hierarchical clustering cut into five groups). Each group is named after a reference state it contains (MS, IA, NY, NM, in that order), so a group containing several takes the first name; for example, in the 1990s the South and the Midwest and West form one group. Grey: smaller groups containing none of the reference states."
+fig, axes = plt.subplots(2, 2, figsize=(11, 7))
+for ax, decade in zip(axes.flat, [1930, 1960, 1990, 2010]):
+    for state, (row, col) in TILES.items():
+        region = regions[decade][state]
+        ax.add_patch(plt.Rectangle((col, -row), 0.92, 0.92, color=REGION_COLORS[region]))
+        ax.text(col + 0.46, -row + 0.46, state, ha="center", va="center", fontsize=7, color="white")
+    ax.set(xlim=(-0.1, 12), ylim=(-7.1, 1), title=f"{decade}s")
+    ax.axis("off")
+handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in
+           ["#c0602b", "#6a9a4a", "#2f5f8a", "#d9a33f", "#bbbbbb"]]
+fig.legend(handles, ["South", "Midwest and West", "Northeast (with Southwest in 2010s)",
+                     "Southwest", "Other"], loc="lower center", ncol=5, fontsize=9)
+fig.tight_layout(rect=(0, 0.05, 1, 1))
+plt.show()
+```
+
+**Results.** The trees describe the distances well: the cophenetic
+correlation ranges from `{python} f"{min(coph.values()):.2f}"` to
+`{python} f"{max(coph.values()):.2f}"` across decades. Three findings stand
+out (@fig-state-clusters):
+
+- **The South holds together.** In every decade from the 1920s to the
+  2010s, the core southern states (AL, AR, GA, KY, LA, MS, NC, SC, TN, OK
+  and WV) fall in the same group. It is a group of its own in most decades;
+  in the 1990s and 2000s, the five-group cut merges it with the Midwest
+  and West.
+- **The Southwest changes partner.** Arizona, New Mexico and Texas are
+  grouped with the South in the 1920s–40s. New Mexico and Texas (with
+  Arizona in some decades) then form their own group in the 1950s, 1960s
+  and 1990s. In the 2010s they join the Northeast, together
+  with California, Nevada and Florida.
+- **In the 2010s, the main divide is coastal versus interior.** The
+  dendrogram's first split (@fig-dendrogram) separates the Northeast and
+  the large southern and western coastal states from the interior, where
+  the South on one side and the Midwest, Mountain West and northern New
+  England on the other form the two branches. Hawaii and DC remain
+  outliers in most decades.
+
+The groups are fairly stable: the adjusted Rand index between consecutive
+decades has a median of `{python} f"{persistence.median():.2f}"` (range
+`{python} f"{persistence.min():.2f}"`–`{python} f"{persistence.max():.2f}"`),
+and using the top 50 instead of the top 100 names gives almost the same
+2010s grouping (ARI = `{python} f"{robust_2010:.2f}"`). This answers the
+second part of RQ2: **states became more similar overall, but they still
+form recognisable regional groups**, and the core of the South has stayed
+together for a century. Regional history, migration and the composition of each
+state's population are likely explanations, but our data cannot test them.
+
+**Limitations.** Cutting the tree into five groups is a choice: other cuts
+would split or merge groups. The distances still depend somewhat on state
+size, and the clusters describe published names only.
 
 # Conclusion
 
