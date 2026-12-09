@@ -323,15 +323,369 @@ questions.
 
 ## RQ1: popularity life cycles and spelling
 
-<!-- TODO: port Figures 2 (life cycles) and 3 (name endings) with simplified code. -->
+```{python}
+#| label: life-cycles
+# 1. Find each name–sex series' peak: the year with its highest national share.
+peak_rows = nat.groupby(["name", "sex"], observed=True)["published_share"].idxmax()
+peaks = nat.loc[peak_rows, ["name", "sex", "year", "published_share"]]
+peaks.columns = ["name", "sex", "peak_year", "peak_share"]
+
+# 2. Keep names that were genuinely popular (peak share of at least 0.1%)
+#    and that peaked between 1900 and 2005, so we observe years around the peak.
+peaks = peaks[(peaks["peak_share"] >= 0.001) & peaks["peak_year"].between(1900, 2005)]
+
+# 3. One row per name–sex series, one column per year (missing year = 0),
+#    divided by the series' own peak so every curve peaks at 1 (= 100%).
+selected = nat.merge(peaks[["name", "sex"]], on=["name", "sex"])
+share = (selected.pivot_table(index=["name", "sex"], columns="year",
+                              values="published_share", observed=True)
+         .reindex(columns=range(1880, 2026)).fillna(0))
+relative = share.div(share.max(axis=1), axis=0)
+
+# 4. Years near the peak: number of years at or above half of the peak share.
+series = peaks.set_index(["name", "sex"]).loc[relative.index]
+series["years_near_peak"] = (relative >= 0.5).sum(axis=1)
+series["peak_decade"] = series["peak_year"] // 10 * 10
+by_decade = series.groupby("peak_decade")["years_near_peak"].quantile([.25, .5, .75]).unstack()
+
+# 5. Average curve: align every series on its peak year (offset 0) and take
+#    the median relative share at each offset, by period of the peak.
+eras = pd.cut(series["peak_year"], [1899, 1924, 1949, 1974, 2005],
+              labels=["1900–24", "1925–49", "1950–74", "1975–2005"])
+aligned = relative.stack().rename("relative").reset_index()
+aligned = aligned.join(series[["peak_year"]], on=["name", "sex"])
+aligned["offset"] = aligned["year"] - aligned["peak_year"]
+aligned["era"] = aligned.set_index(["name", "sex"]).index.map(eras)
+curves = (aligned[aligned["offset"].between(-20, 20)]
+          .groupby(["era", "offset"], observed=True)["relative"].median().unstack("era"))
+```
+
+**How @fig-life-cycles is built.** We keep the `{python} f"{len(series):,}"`
+national name–sex series whose highest yearly `published_share` reaches at
+least 0.1% and occurs between 1900 and 2005. Each series is divided by its
+own peak share, so every curve tops out at 100%; a year missing from the
+data counts as zero. Panel A lines up all series on their peak year and
+plots the median curve for four peak periods. Panel B counts, for each
+series, the years in which its share was at least half its peak (*years
+near peak*), and shows the median and middle 50% by decade of the peak.
+
+```{python}
+#| label: fig-life-cycles
+#| fig-cap: "Life cycles of popular names. A: median share relative to the peak, 20 years either side of the peak, by peak period. B: years at or above half of the peak share, by decade of the peak (median and middle 50%)."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.3), gridspec_kw={"width_ratios": [1.3, 1]})
+blues = ["#a6bed5", "#7597b9", "#496f97", "#1f3f63"]
+for era, color in zip(curves.columns, blues):
+    a.plot(curves.index, curves[era], color=color, lw=2, label=era)
+a.axhline(0.5, color="#999999", lw=0.8, ls="--")
+a.set(title="A. Median curve around the peak", xlabel="Years from peak",
+      ylabel="Share relative to peak", ylim=(0, 1.05))
+as_percent(a)
+a.legend(title="Peak years")
+
+b.bar(by_decade.index, by_decade[0.5], width=7, color="#55799f")
+b.errorbar(by_decade.index, by_decade[0.5],
+           yerr=[by_decade[0.5] - by_decade[0.25], by_decade[0.75] - by_decade[0.5]],
+           fmt="none", ecolor="#888888")
+b.set(title="B. Years near the peak", xlabel="Decade of peak",
+      ylabel="Years at ≥ half of peak share")
+fig.tight_layout()
+plt.show()
+```
+
+**Names that became popular more recently stay popular for less time.** The
+median number of years near the peak is
+`{python} f"{by_decade.loc[1900, 0.5]:g}"` for names that peaked in the
+1900s and `{python} f"{by_decade.loc[1910, 0.5]:g}"` for the 1910s, but
+between `{python} f"{by_decade.loc[1950:, 0.5].min():g}"` and
+`{python} f"{by_decade.loc[1950:, 0.5].max():g}"` for names that peaked
+from the 1950s onwards. Panel A shows the same pattern: recent curves rise
+and fall more steeply. Two cautions apply. The data start in 1880 and end
+in 2025, so very early or very recent names may have been popular outside
+the window; and the count includes all qualifying years, not one unbroken
+spell.
+
+```{python}
+#| label: endings
+# Share of babies whose name ends in a given letter, by sex and year.
+nat["ending"] = nat["name"].str[-1].str.lower()
+endings = (nat.groupby(["sex", "year", "ending"], observed=True)["count"].sum()
+           / nat.groupby(["sex", "year"], observed=True)["count"].sum())
+endings = endings.rename("share").reset_index()
+
+def decade_share(sex, letter, decade):
+    """Share of babies of a sex, born in a decade, whose name ends in letter."""
+    rows = nat[(nat["sex"] == sex) & nat["year"].between(decade, decade + 9)]
+    return rows.loc[rows["ending"] == letter, "count"].sum() / rows["count"].sum()
+```
+
+**How @fig-endings is built.** We take the last letter of each name. For
+every sex and year, we add up the babies whose name ends in that letter
+and divide by all babies of that sex and year. Four letters with large
+changes are shown for each sex.
+
+```{python}
+#| label: fig-endings
+#| fig-cap: "Share of babies whose name ends in selected letters, national data 1880–2025."
+LETTERS = {"F": ["a", "e", "y", "h"], "M": ["n", "d", "s", "y"]}
+LETTER_COLORS = ["#2f5f8a", "#c0602b", "#6a9a4a", "#8a5aa0"]
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+for ax, sex in zip(axes, ["F", "M"]):
+    data = endings[endings["sex"] == sex].pivot(index="year", columns="ending", values="share")
+    for letter, color in zip(LETTERS[sex], LETTER_COLORS):
+        ax.plot(data.index, data[letter], color=color, lw=2, label=f"ends in -{letter}")
+    ax.set(title=SEX_LABEL[sex], xlabel="Birth year", ylim=(0, 0.5))
+    as_percent(ax)
+    ax.legend(loc="upper center", ncol=2, fontsize=8.5)
+axes[0].set_ylabel("Share of babies")
+fig.tight_layout()
+plt.show()
+```
+
+**Spelling fashions change with time.** For boys, names ending in *-n* rise
+from `{python} f"{decade_share('M', 'n', 1940):.0%}"` of babies in the 1940s
+to `{python} f"{decade_share('M', 'n', 2000):.0%}"` in the 2000s, while
+*-d* endings fall from `{python} f"{decade_share('M', 'd', 1940):.0%}"` to
+`{python} f"{decade_share('M', 'd', 2000):.0%}"`. For girls, *-a* endings
+rise from `{python} f"{decade_share('F', 'a', 1940):.0%}"` to
+`{python} f"{decade_share('F', 'a', 2000):.0%}"`. Because spelling is tied
+to period, the letters of a name should carry information about *when* it
+was popular. Section 4.2 tests this with a predictive model.
 
 ## RQ2: state naming profiles and convergence
 
-<!-- TODO: port Figures 4 (plain JSD vs rest of US) and 5 (distinctive names map). -->
+```{python}
+#| label: divergence
+from scipy.spatial.distance import jensenshannon
+
+# Every five years and for each sex, compare each state's name distribution
+# with the rest of the US, on the 500 most common names of that year and sex.
+rows = []
+for (year, sex), group in st[st["year"] % 5 == 0].groupby(["year", "sex"], observed=True):
+    counts = group.pivot_table(index="state", columns="name", values="count",
+                               aggfunc="sum", fill_value=0, observed=True)
+    counts = counts[counts.sum().nlargest(500).index]
+    for state in counts.index:
+        rest_of_us = counts.drop(state).sum()
+        distance = jensenshannon(counts.loc[state], rest_of_us, base=2)
+        rows.append({"year": year, "sex": sex, "state": state, "jsd": distance})
+divergence = pd.DataFrame(rows)
+div_trend = (divergence.groupby(["year", "sex"], observed=True)["jsd"]
+             .quantile([.25, .5, .75]).unstack())
+div_median = divergence.groupby("year")["jsd"].median()
+```
+
+**How @fig-divergence is built.** Every five years and separately for each
+sex, we take the 500 most common names in the state data. For each state we
+compare two distributions over those names: the state's own babies and the
+babies of all other states combined. The comparison uses the
+**Jensen–Shannon distance** (JSD), which is 0 when the two distributions
+are identical and 1 when they share no names. A falling line means that
+states name their children more like the rest of the country.
+
+```{python}
+#| label: fig-divergence
+#| fig-cap: "Jensen–Shannon distance between each state and the rest of the US on the 500 most common names, every five years: median across the 51 states/DC (line) and middle 50% (band). The period before 1937 has less complete coverage."
+fig, ax = plt.subplots()
+for sex in ["F", "M"]:
+    s = div_trend.xs(sex, level="sex")
+    ax.fill_between(s.index, s[0.25], s[0.75], color=COLORS[sex], alpha=0.15, lw=0)
+    ax.plot(s.index, s[0.5], color=COLORS[sex], lw=2, marker="o", ms=3, label=SEX_LABEL[sex])
+ax.axvspan(1910, 1937, color="#eeeeee", zorder=0)
+ax.set(xlabel="Birth year", ylabel="Distance from rest of US (JSD)",
+       xlim=(1908, 2027), ylim=(0, None))
+ax.legend(loc="upper right")
+plt.show()
+```
+
+**State naming profiles became more similar.** The median distance falls
+from `{python} f"{div_median.loc[1930]:.2f}"` in 1930 to
+`{python} f"{div_median.loc[1985]:.2f}"` in 1985, a decline of
+`{python} f"{1 - div_median.loc[1985] / div_median.loc[1930]:.0%}"`, and
+drifts lower to `{python} f"{div_median.loc[2025]:.2f}"` in 2025. States
+have therefore converged towards a common national pattern, most strongly
+in the mid-twentieth century. Small states have fewer babies, so their
+distributions are noisier and their distances somewhat higher; this
+affects the level of the lines more than their trend.
+
+```{python}
+#| label: distinctive
+# For 2016–2025, compare a name's share in a state with its share in all
+# other states combined. A ratio of 4 means "four times as common here".
+recent = st[st["year"].between(2016, 2025) & ~st["name"].str.lower().isin(placeholders)]
+by_name = recent.groupby(["state", "sex", "name"], observed=True)["count"].sum().reset_index()
+by_name["us_count"] = by_name.groupby(["sex", "name"], observed=True)["count"].transform("sum")
+by_name["other_count"] = by_name["us_count"] - by_name["count"]
+state_total = by_name.groupby(["state", "sex"], observed=True)["count"].transform("sum")
+us_total = by_name.groupby("sex", observed=True)["count"].transform("sum")
+by_name["ratio"] = ((by_name["count"] / state_total)
+                    / (by_name["other_count"] / (us_total - state_total)))
+
+# Keep names with at least 200 babies in the state, then take the highest ratio.
+eligible = by_name[(by_name["count"] >= 200) & (by_name["other_count"] > 0)]
+top_names = eligible.loc[eligible.groupby(["state", "sex"], observed=True)["ratio"].idxmax()]
+tiles = top_names.pivot(index="state", columns="sex", values="name")
+```
+
+**How @fig-map is built.** For 2016–2025 we compute, for each state and
+name, its share of the state's babies divided by its share of babies in all
+other states (the *over-representation ratio*). Only names with at least 200
+babies in the state are considered, and placeholder names are excluded. Each
+tile shows the female and male name with the highest ratio; the tile shade
+is the state's 2025 distance from the rest of the US (@fig-divergence).
+
+```{python}
+#| label: fig-map
+#| fig-cap: "The most over-represented girls' name (blue, top) and boys' name (orange, bottom) in each state, 2016–2025. Darker tiles are states whose 2025 naming profile is further from the rest of the US."
+TILES = {"AK": (0, 0), "ME": (0, 11), "VT": (1, 10), "NH": (1, 11),
+         "WA": (2, 1), "ID": (2, 2), "MT": (2, 3), "ND": (2, 4), "MN": (2, 5),
+         "IL": (2, 6), "WI": (2, 7), "MI": (2, 8), "NY": (2, 9), "RI": (2, 10), "MA": (2, 11),
+         "OR": (3, 1), "NV": (3, 2), "WY": (3, 3), "SD": (3, 4), "IA": (3, 5),
+         "IN": (3, 6), "OH": (3, 7), "PA": (3, 8), "NJ": (3, 9), "CT": (3, 10),
+         "CA": (4, 1), "UT": (4, 2), "CO": (4, 3), "NE": (4, 4), "MO": (4, 5),
+         "KY": (4, 6), "WV": (4, 7), "VA": (4, 8), "MD": (4, 9), "DE": (4, 10),
+         "AZ": (5, 2), "NM": (5, 3), "KS": (5, 4), "AR": (5, 5), "TN": (5, 6),
+         "NC": (5, 7), "SC": (5, 8), "DC": (5, 9), "OK": (6, 4), "LA": (6, 5),
+         "MS": (6, 6), "AL": (6, 7), "GA": (6, 8), "HI": (7, 0), "TX": (7, 4), "FL": (7, 9)}
+shade = divergence[divergence["year"] == 2025].groupby("state")["jsd"].mean()
+shade = (shade - shade.min()) / (shade.max() - shade.min())  # rescale to 0–1
+cmap = plt.get_cmap("Blues")
+
+fig, ax = plt.subplots(figsize=(12, 6.5))
+for state, (row, col) in TILES.items():
+    ax.add_patch(plt.Rectangle((col, -row), 0.94, 0.94, color=cmap(0.05 + 0.35 * shade[state])))
+    ax.text(col + 0.05, -row + 0.75, state, fontsize=8.5, weight="bold", color="#555555")
+    ax.text(col + 0.05, -row + 0.45, tiles.loc[state, "F"], fontsize=8, color=COLORS["F"])
+    ax.text(col + 0.05, -row + 0.15, tiles.loc[state, "M"], fontsize=8, color=COLORS["M"])
+ax.set(xlim=(-0.1, 12), ylim=(-7.1, 1))
+ax.axis("off")
+plt.show()
+```
+
+**States also have their own favourite names.** The selected names are,
+in the median, `{python} f"{top_names['ratio'].median():.1f}"` times more
+common in their state than elsewhere. Examples include *Abdullahi* in
+Minnesota, *Rochel* and *Binyomin* in New Jersey, *Kai* and *Kaia* in Hawaii,
+and *Landry* and *Beaux* in Louisiana. These are relative preferences, not
+the most common names in each state. Language, community composition and
+regional culture are plausible explanations, but the data contain no
+variables that could confirm them.
 
 ## RQ3: stability of name–sex associations
 
-<!-- TODO: port Figures 6 and 7 with missing records treated as zero. -->
+```{python}
+#| label: name-sex
+# One row per name and year with girls (F) and boys (M); a missing record = 0.
+fm = (nat.pivot_table(index=["name", "year"], columns="sex", values="count",
+                      aggfunc="sum", fill_value=0, observed=True)
+      .reset_index())
+fm["total"] = fm["F"] + fm["M"]
+fm["female_share"] = fm["F"] / fm["total"]
+
+# Historical period: the first decade (up to the 1990s) with ≥ 1,000 babies.
+fm["decade"] = fm["year"] // 10 * 10
+decades = fm[fm["year"] <= 1999].groupby(["name", "decade"])[["F", "total"]].sum().reset_index()
+first = (decades[decades["total"] >= 1000].sort_values(["name", "decade"])
+         .drop_duplicates("name").set_index("name"))
+
+# Recent period: 2016–2025, again with ≥ 1,000 babies.
+recent_fm = fm[fm["year"].between(2016, 2025)].groupby("name")[["F", "total"]].sum()
+recent_fm = recent_fm[recent_fm["total"] >= 1000]
+
+cohort = pd.DataFrame({
+    "first_share": first["F"] / first["total"],
+    "recent_share": recent_fm["F"] / recent_fm["total"],
+}).dropna()  # names common in both periods
+cohort["all_time_babies"] = fm.groupby("name")["total"].sum()
+cohort["shift"] = "No large shift"
+cohort.loc[(cohort["first_share"] < 0.3) & (cohort["recent_share"] > 0.7), "shift"] = "Male → female"
+cohort.loc[(cohort["first_share"] > 0.7) & (cohort["recent_share"] < 0.3), "shift"] = "Female → male"
+m2f = cohort[cohort["shift"] == "Male → female"].sort_values("all_time_babies", ascending=False)
+f2m = cohort[cohort["shift"] == "Female → male"].sort_values("all_time_babies", ascending=False)
+stable = (((cohort["first_share"] < 0.3) & (cohort["recent_share"] < 0.3))
+          | ((cohort["first_share"] > 0.7) & (cohort["recent_share"] > 0.7)))
+
+# Shared names: each year, the share of all babies whose name is 20–80% female.
+fm["shared"] = fm["female_share"].between(0.2, 0.8)
+shared_share = (fm[fm["shared"]].groupby("year")["total"].sum()
+                / fm.groupby("year")["total"].sum())
+```
+
+**How @fig-switch is built.** For each name we add girls and boys together
+and compute its **female share** = girls ÷ (girls + boys). We compare two
+periods: the name's first decade with at least 1,000 babies (up to the
+1990s) and 2016–2025 (also at least 1,000 babies). Only names common in
+*both* periods are kept. A name *shifts* if it goes from under 30% female
+to over 70% female, or the reverse. Panel B shows, for each year, the share
+of all babies whose name is between 20% and 80% female, a simple measure
+of how common gender-mixed names are.
+
+```{python}
+#| label: fig-switch
+#| fig-cap: "A: female share of each eligible name in its first common decade versus 2016–2025 (dot size grows with total babies). B: share of all babies with a name that is 20–80% female, 1880–2025."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10.5, 4.8))
+shift_colors = {"No large shift": "#c8c8c8", "Male → female": COLORS["F"], "Female → male": COLORS["M"]}
+for label, color in shift_colors.items():
+    sub = cohort[cohort["shift"] == label]
+    a.scatter(sub["first_share"], sub["recent_share"], s=np.sqrt(sub["all_time_babies"]) / 12,
+              color=color, alpha=0.7, lw=0, label=f"{label} ({len(sub):,})")
+a.plot([0, 1], [0, 1], color="#aaaaaa", lw=0.8, ls="--")
+a.set(title="A. Female share: then versus now", xlabel="Female share, first common decade",
+      ylabel="Female share, 2016–2025", aspect="equal")
+as_percent(a)
+as_percent(a, "x")
+a.legend(loc="lower right", fontsize=8, markerscale=0.6, frameon=True)
+
+b.plot(shared_share.index, shared_share, color="#55799f", lw=2)
+b.set(title="B. Babies with a gender-mixed name", xlabel="Birth year",
+      ylabel="Share of babies", ylim=(0, None))
+as_percent(b)
+fig.tight_layout()
+plt.show()
+```
+
+**Most names keep their association; large shifts go mostly towards
+girls.** Of `{python} f"{len(cohort):,}"` eligible names,
+`{python} f"{stable.sum():,}"` (`{python} f"{stable.mean():.1%}"`) stay
+predominantly with the same sex in both periods.
+`{python} len(m2f)` move from mainly male to mainly female, against only
+`{python} len(f2m)` in the other direction, which matches the asymmetry
+described by Lieberson et al. (2000). Meanwhile, the share of babies with
+a gender-mixed name rises from `{python} f"{shared_share.loc[1985]:.1%}"`
+in 1985 to `{python} f"{shared_share.loc[2025]:.1%}"` in 2025. These results
+cover names that were common both historically and recently; names that
+faded away are not included.
+
+**How @fig-switchers is built.** We take the six most common male-to-female
+names and the two female-to-male names (ranked by total babies since 1880)
+and plot their female share each year. Years with fewer than 200 babies
+are left blank because the share would be unreliable.
+
+```{python}
+#| label: fig-switchers
+#| fig-cap: "Female share by year for the six largest male-to-female shifts (blue) and the two female-to-male shifts (orange). Years with fewer than 200 babies are not shown."
+chosen = list(m2f.index[:6]) + list(f2m.index[:2])
+fig, axes = plt.subplots(2, 4, figsize=(10.5, 5), sharex=True, sharey=True)
+for name, ax in zip(chosen, axes.flat):
+    trace = fm[fm["name"] == name].set_index("year")
+    trace = trace["female_share"].where(trace["total"] >= 200)
+    color = COLORS["F"] if name in m2f.index else COLORS["M"]
+    ax.plot(trace.index, trace, color=color, lw=1.8)
+    ax.axhline(0.5, color="#aaaaaa", lw=0.8, ls="--")
+    ax.set_title(name, color=color)
+    ax.set(xlim=(1880, 2025), ylim=(-0.03, 1.03), yticks=[0, 0.5, 1])
+    as_percent(ax)
+fig.supylabel("Female share")
+fig.supxlabel("Birth year")
+fig.tight_layout()
+plt.show()
+```
+
+The largest male-to-female shifts are
+`{python} ", ".join(m2f.index[:5])` and `{python} m2f.index[5]`; the
+female-to-male shifts are `{python} " and ".join(f2m.index[:2])`. Their
+paths differ: some cross over quickly, others move back and forth or stay
+mixed for decades. A change between two endpoints is therefore not always
+a smooth or permanent switch.
 
 # Analysis
 
