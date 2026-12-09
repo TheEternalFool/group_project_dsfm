@@ -13,6 +13,7 @@ and changes in name–sex associations.
 
 ## Report and reference documents
 
+- **Final report:** [HTML](reports/final_AJ/final_AJ.html) · [Quarto source](reports/final_AJ/final_AJ.qmd)
 - **Project update:** [HTML](reports/update_AJ/update_AJ.html) · [PDF](reports/update_AJ/update_AJ.pdf) · [Quarto source](reports/update_AJ/update_AJ.qmd)
 - [Data dictionary](reports/project_proposal/data_dictionary.md): fields, preparation rules and limitations.
 - [Course requirements](reports/project_proposal/course_requirements.md): deadlines, submission formats and marking rubric.
@@ -25,9 +26,9 @@ and changes in name–sex associations.
 | National | 1880–2025 | 146 | 2,181,032 |
 | State, including DC | 1910–2025 | 51 | 6,696,687 |
 
-The EDA addresses all three research questions: national popularity life
-cycles and spelling, state naming profiles and convergence, and changes in
-name–sex associations. Clustering and predictive models are the next steps.
+The final report answers all three research questions with exploratory
+analysis, k-means clustering of popularity life cycles, ridge regression
+on name spelling and hierarchical clustering of state naming profiles.
 
 Raw and processed data are excluded from Git. Download the
 [SSA national](https://www.ssa.gov/oact/babynames/names.zip) and
@@ -70,4 +71,11 @@ from the repository root:
 
 ```bash
 quarto render reports/update_AJ/update_AJ.qmd
+```
+
+The final report runs its own analysis code (folded in the HTML). After
+running `01_state_preparation.ipynb`, activate the `.venv` and render it:
+
+```bash
+quarto render reports/final_AJ/final_AJ.qmd
 ```

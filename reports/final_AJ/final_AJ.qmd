@@ -21,10 +21,27 @@ pagetitle: "What's in a Name? | Group AJ Final Report"
 lang: en
 abstract-title: "Abstract"
 abstract: |
-  DRAFT — to be rewritten once the models are fitted (maximum 250 words).
-  We examine American first names across time, states and recorded sex using
-  Social Security Administration national data for 1880–2025 and state data
-  for 1910–2025.
+  First names change with fashion, place and the sex they are given to. We
+  study these changes with the US Social Security Administration's
+  national (1880–2025) and state (1910–2025) baby-name data, which record
+  every name given to at least five babies in a year. Naming has become far
+  more diverse: the ten most common names now cover about one baby in ten,
+  against a quarter to a third in 1950. k-means clustering of the
+  popularity curves of 815 popular names identifies three life cycles,
+  classics, fads and names that rise and fade slowly, and shows that
+  classics fell from 82% of names peaking in 1900–24 to 20% of those
+  peaking in 1975–2005. A ridge regression on character n-grams predicts
+  when an unseen name was popular with a mean error of 14 years, against
+  22 years for a naive baseline, so spelling carries real information
+  about period. State naming profiles converged strongly between 1930 and
+  1985, yet hierarchical clustering still finds stable regional groups:
+  the core South has stayed together for a century, and today the main
+  divide runs between coastal and interior states. Most common names keep
+  a stable association with one sex, but large shifts run almost only from
+  boys to girls (28 against 2), and the share of babies with a
+  gender-mixed name has roughly tripled since 1985. These results describe
+  aggregate patterns, not individuals, and suggest that names should be
+  used with care as proxies for age, sex or origin.
 format:
   html:
     theme: default
@@ -118,26 +135,31 @@ study.
 
 ## Refinements since the proposal
 
-<!-- TODO: confirm against the proposal PDF and finalise once the models are fitted. -->
+The research questions are those of the proposal. The methods have been
+refined in four ways, each to make the analysis simpler to interpret or
+more robust to the limits of the data.
 
-The project has changed in four ways since the proposal.
-
-- **National data added.** The proposal relied on state files from 1910.
-  Adding the national files extends the series to 1880 and gives a single
-  reference series for life cycles and name–sex associations; state files
-  are kept for geographical questions.
-- **Simpler treatment of suppressed counts.** SSA does not publish counts
-  below five. The project update carried a 0–4 interval for every missing
-  record. Because this changed results only marginally while making the
-  methods hard to follow, the final analysis treats a missing record as
-  zero and states this limitation where it matters.
-- **Question 3 narrowed.** The proposal asked whether earlier information
-  could *predict* name–sex shifts. Only about 30 large shifts exist among
-  historically common names, too few to train and evaluate a classifier, so
-  this question is answered descriptively.
-- **Models chosen to match each question.** k-means clustering of
-  popularity curves and ridge regression on spelling (question 1), and
-  hierarchical clustering of state profiles (question 2).
+- **Characteristic state names.** The proposal planned TF-IDF on
+  state–decade "documents". We use a simpler ratio: a name's share in a
+  state divided by its share in the rest of the country. It identifies the
+  same kind of names, and a value of 4 reads directly as "four times as
+  common here".
+- **Regions found from the data.** Instead of merging the Census Bureau's
+  regions, we let hierarchical clustering group states by their naming
+  profiles. This tests whether naming regions exist rather than assuming
+  them, and lets us compare the groups found with familiar regions.
+- **Question 3 answered descriptively.** The proposal planned to cluster
+  female-share trajectories and to train a classifier to predict future
+  sex shifts. Among names that were common both historically and
+  recently, only about 30 make a large shift, too few to train and
+  evaluate a classifier honestly. We therefore describe the shifts and the
+  growth of gender-mixed names instead.
+- **Suppressed counts.** SSA does not publish counts below five. After
+  testing a more complex treatment for the project update (bounds of 0–4
+  for every missing count), which changed results only marginally, we
+  treat a missing record as zero, state this limitation where it matters,
+  and compare state profiles on short lists of common names that are
+  published even in small states.
 
 # Data
 
@@ -1156,7 +1178,67 @@ size, and the clusters describe published names only.
 
 # Conclusion
 
-<!-- TODO -->
+## Main findings
+
+We set out to describe how American first names vary with time, place
+and recorded sex, using more than a century of Social Security data.
+
+**Time (RQ1).** Naming has become far more diverse: the ten most common
+names now account for about one baby in ten, against between a quarter
+and a third of babies in 1950. Popular names follow a small number of recognisable life cycles.
+k-means clustering separates *classics*, *fads* and names that *rise and
+fade slowly*, and the share of classics among popular names fell from
+`{python} f"{shape_by_era.iloc[0]['Classic']:.0%}"` (peaks in 1900–24) to
+`{python} f"{shape_by_era.iloc[-1]['Classic']:.0%}"` (1975–2005), while
+fads became much more common. Spelling also carries information about
+period: ridge regression on character n-grams predicts when an unseen
+name was popular with a mean error of
+`{python} f"{ridge_mae:.0f}"` years, against
+`{python} f"{scores['MAE (years)'].iloc[0]:.0f}"` years for a naive
+baseline.
+
+**Place (RQ2).** States have converged: their distance from the rest of
+the country fell by about
+`{python} f"{1 - div_median.loc[1985] / div_median.loc[1930]:.0%}"`
+between 1930 and 1985 and has changed little since. Convergence has not
+erased geography, however. Each state still has names that are several
+times more common there than elsewhere, and hierarchical clustering
+recovers regional groups: the core South has stayed together for a
+century, and in the 2010s the main divide runs between coastal and
+interior states.
+
+**Sex (RQ3).** Most common names keep a stable association with one sex:
+`{python} f"{stable.mean():.0%}"` of the eligible names stay predominantly
+male or female between their first common decade and 2016–2025. When large shifts happen, they go almost
+always from boys to girls (`{python} len(m2f)` against
+`{python} len(f2m)`), in line with Lieberson et al. (2000). At the same
+time, the share of babies with a gender-mixed name has roughly tripled
+since 1985, which fits the persistence of shared names described by
+Seguin et al. (2021): both views hold, for different groups of names.
+
+## What this means for using names as data
+
+Names are often used to guess a person's sex or age in surveys and
+customer databases. Our results support this only with care. A name's
+spelling indicates its period with an error of more than a decade, and
+recent names have shorter life cycles, so age guesses based on names are
+rough and becoming less precise. Sex guesses remain reliable for most
+names but not for the growing share of gender-mixed names, and a name's
+association can change over a generation. Regional differences mean the
+same name can also carry different information in different states.
+
+## Limitations and future work
+
+The data contain only published counts (at least five babies), so rare
+names are understated, especially in small states and early years. Our
+results describe aggregate patterns; they do not reveal why parents choose
+names, and no individual's sex or identity can be inferred from them.
+Several choices involve judgement (the number of clusters, the
+popularity and count thresholds, the size of the name lists), and we
+tested only some alternatives. Future work could add Census data on
+population composition to explain the regional groups, use a richer
+spelling model (for example, phonetic features), and revisit the
+prediction of sex shifts with a larger set of names or a longer time span.
 
 # References {.unnumbered}
 
