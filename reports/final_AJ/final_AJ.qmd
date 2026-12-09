@@ -1,0 +1,382 @@
+---
+title: "What's in a Name?"
+subtitle: "Time, Place and Recorded Sex in American First Names"
+author:
+  - name: "Komivi Assiamua"
+    affiliations:
+      - id: unil
+        name: "Group AJ · HEC Lausanne"
+  - name: "Selorm Fiadonu"
+    affiliations:
+      - ref: unil
+  - name: "Carles González Saña"
+    affiliations:
+      - ref: unil
+  - name: "Héctor Honrubia Gonzalez"
+    affiliations:
+      - ref: unil
+date: "2026-12-21"
+date-format: "D MMMM YYYY"
+pagetitle: "What's in a Name? | Group AJ Final Report"
+lang: en
+abstract-title: "Abstract"
+abstract: |
+  DRAFT — to be rewritten once the models are fitted (maximum 250 words).
+  We examine American first names across time, states and recorded sex using
+  Social Security Administration national data for 1880–2025 and state data
+  for 1910–2025.
+format:
+  html:
+    theme: default
+    css: report.css
+    toc: true
+    toc-title: "Contents"
+    toc-location: right
+    toc-depth: 2
+    number-sections: true
+    number-depth: 2
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show code"
+    code-tools: true
+    code-overflow: wrap
+    anchor-sections: false
+jupyter: python3
+execute:
+  echo: true
+  warning: false
+  error: false
+---
+
+```{python}
+#| label: setup
+#| code-summary: "Setup: libraries, data and plot style"
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from IPython.display import Markdown
+
+# The prepared tables are produced by notebooks/01_state_preparation.ipynb.
+DATA = Path("../../data/processed")
+
+nat = pd.read_csv(
+    DATA / "national_names.csv.gz",
+    dtype={"sex": "category", "name": "string"},
+    keep_default_na=False,  # keeps names such as "Na" or "Null" as text
+)
+st = pd.read_csv(
+    DATA / "state_names.csv.gz",
+    dtype={"state": "category", "sex": "category", "name": "string"},
+    keep_default_na=False,
+)
+
+# One consistent, simple style for every figure.
+COLORS = {"F": "#2f5f8a", "M": "#c0602b"}
+SEX_LABEL = {"F": "Female records", "M": "Male records"}
+plt.rcParams.update({
+    "figure.figsize": (9, 4.5), "figure.dpi": 110, "font.size": 10,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": "#e6e6e6", "axes.axisbelow": True,
+    "legend.frameon": False,
+})
+
+def as_percent(ax, axis="y"):
+    """Show proportions on an axis as percentages."""
+    target = ax.yaxis if axis == "y" else ax.xaxis
+    target.set_major_formatter(PercentFormatter(1, decimals=0))
+```
+
+# Introduction
+
+## Goals and research questions
+
+We study how naming preferences change across generations and places, and
+assess the limits of using a name as a demographic proxy. Three questions
+organise the analysis.
+
+1. Do names follow identifiable popularity life cycles, and does spelling
+   help explain when they were popular?
+2. Do states have distinctive naming profiles, and have those profiles
+   become more similar over time?
+3. How stable are name–sex associations?
+
+These questions concern aggregate associations. A name cannot establish an
+individual's sex or gender, and the data do not show why parents chose it.
+
+The third question builds on two studies.
+[Lieberson, Dumais and Baumann (2000)](https://doi.org/10.1086/210431)
+emphasise asymmetric changes in androgynous names, particularly declining
+male use as female use increases.
+[Seguin, Julien and Zhang (2021)](https://doi.org/10.1016/j.poetic.2020.101501)
+emphasise the persistence of many androgynous names and the role of changing
+spelling preferences. Our threshold-based comparison of historically common
+names addresses related patterns; it is not a direct replication of either
+study.
+
+## Refinements since the proposal
+
+<!-- TODO: confirm against the proposal PDF and finalise once the models are fitted. -->
+
+The project has changed in four ways since the proposal.
+
+- **National data added.** The proposal relied on state files from 1910.
+  Adding the national files extends the series to 1880 and gives a single
+  reference series for life cycles and name–sex associations; state files
+  are kept for geographical questions.
+- **Simpler treatment of suppressed counts.** SSA does not publish counts
+  below five. The project update carried a 0–4 interval for every missing
+  record. Because this changed results only marginally while making the
+  methods hard to follow, the final analysis treats a missing record as
+  zero and states this limitation where it matters.
+- **Question 3 narrowed.** The proposal asked whether earlier information
+  could *predict* name–sex shifts. Only about 30 large shifts exist among
+  historically common names, too few to train and evaluate a classifier, so
+  this question is answered descriptively.
+- **Models chosen to match each question.** k-means clustering of
+  popularity curves and ridge regression on spelling (question 1), and
+  hierarchical clustering of state profiles (question 2).
+
+# Data
+
+## Sources and observation unit
+
+```{python}
+#| label: data-facts
+n_nat, n_st = len(nat), len(st)
+nat_years = (int(nat["year"].min()), int(nat["year"].max()))
+st_years = (int(st["year"].min()), int(st["year"].max()))
+n_states = st["state"].nunique()
+n_nat_files = nat["year"].nunique()
+```
+
+The data come from the US Social Security Administration (SSA)
+[national](https://www.ssa.gov/oact/babynames/names.zip) and
+[state](https://www.ssa.gov/oact/babynames/state/namesbystate.zip) baby-name
+files. The national data are `{python} n_nat_files` yearly files covering
+`{python} nat_years[0]`–`{python} nat_years[1]`; the state data are
+`{python} n_states` files (50 states and DC) covering
+`{python} st_years[0]`–`{python} st_years[1]`.
+
+**One row is one name, for one recorded sex, in one birth year** (and, in
+the state data, one state), with the number of babies given that name. Rows
+are therefore aggregate counts, not individual people. National and state
+rows describe overlapping populations, so the two tables are never added
+together.
+
+SSA builds these statistics from Social Security card applications.
+Coverage is incomplete before 1937, spellings are kept exactly as recorded
+(so *Aiden* and *Aidan* are different names) and, for privacy, a name is only
+published when it has **at least five** babies in that year (and state).
+These data are therefore not a complete birth census; see the
+[SSA background notes](https://www.ssa.gov/oact/babynames/background.html).
+
+## Variables
+
+The source files contain five variables:
+
+| Variable | Meaning | Type |
+|---|---|---|
+| `name` | First name, spelled exactly as published | Text |
+| `sex` | Sex recorded on the application: `F` or `M` | Categorical |
+| `year` | Birth year (national files: taken from the file name) | Integer, time |
+| `count` | Number of babies with that name, sex and year (always ≥ 5) | Integer |
+| `state` | State of birth, including DC (state files only) | Categorical |
+
+The preparation step adds four derived variables. A *group* means all rows
+for the same sex and year (national) or the same state, sex and year (state).
+
+| Derived variable | How it is computed | Why we need it |
+|---|---|---|
+| `decade` | Birth year rounded down, e.g. 1987 → 1980 | Compare historical periods |
+| `name_length` | Number of letters in the name | Describe spelling |
+| `published_share` | `count` ÷ total `count` of the group | Compare popularity between years and states of different sizes |
+| `rank` | 1 = most frequent name in the group | Identify the top-ten names |
+
+## Preprocessing
+
+```{python}
+#| label: data-quality
+placeholders = {"baby", "babyboy", "babygirl", "unknown", "unnamed", "infant"}
+quality = pd.DataFrame({
+    "National": [
+        nat.isna().sum().sum(),
+        nat.duplicated(["year", "sex", "name"]).sum(),
+        nat["name"].str.lower().isin(placeholders).sum(),
+    ],
+    "State": [
+        st.isna().sum().sum(),
+        st.duplicated(["state", "year", "sex", "name"]).sum(),
+        st["name"].str.lower().isin(placeholders).sum(),
+    ],
+}, index=["Missing values", "Duplicate rows", "Placeholder names (e.g. 'Baby')"])
+n_nat_groups = nat.groupby(["sex", "year"], observed=True).ngroups
+n_st_groups = st.groupby(["state", "sex", "year"], observed=True).ngroups
+quality
+```
+
+Both datasets go through the same four steps in
+`notebooks/01_state_preparation.ipynb`:
+
+1. **Load** every file with fixed column types, keeping names exactly as
+   written.
+2. **Check quality**: missing values, duplicate rows, invalid sex codes,
+   years out of range and placeholder names (table above).
+3. **Derive** `decade`, `name_length`, `published_share` and `rank`.
+4. **Save** the prepared national and state tables.
+
+All `{python} f"{n_nat:,}"` national rows and `{python} f"{n_st:,}"` state
+rows are kept: there are no missing values or duplicates, and nothing is
+removed or imputed. The data contain `{python} f"{n_nat_groups:,}"` national
+sex–year groups and `{python} f"{n_st_groups:,}"` state–sex–year groups.
+Placeholder names such as *Baby* or *Unknown* are kept, because the label
+alone does not prove a recording error; they are excluded only when ranking
+the most distinctive names of each state.
+
+## Challenges and how we handle them
+
+- **Unpublished counts.** A name with fewer than five babies is simply
+  absent. We treat an absent record as zero. This slightly understates
+  rare names, and for that reason state totals do not add up to the
+  national total.
+- **Shares are of published counts.** Every share uses the published total
+  of the same group as its denominator, not all births.
+- **Early coverage.** Before 1937 fewer births were registered, so we read
+  early-period results with care and shade that period in the figures.
+
+# Exploratory Data Analysis
+
+## Summary statistics and naming concentration
+
+```{python}
+#| label: concentration
+# Top-ten share: for each state, sex and year, the babies given one of the
+# ten most frequent names, divided by all published babies in that group.
+group = ["state", "sex", "year"]
+total = st.groupby(group, observed=True)["count"].sum()
+top10 = st[st["rank"] <= 10].groupby(group, observed=True)["count"].sum()
+top10_share = (top10 / total).rename("top10_share").reset_index()
+
+# Summarise the 51 states/DC for each year and sex: median and middle 50%.
+concentration = (
+    top10_share.groupby(["year", "sex"], observed=True)["top10_share"]
+    .quantile([0.25, 0.5, 0.75])
+    .unstack()
+    .rename(columns={0.25: "q25", 0.5: "median", 0.75: "q75"})
+)
+med = concentration["median"].unstack("sex")
+```
+
+```{python}
+#| label: tbl-summary
+#| tbl-cap: "Summary statistics for three benchmark years (state data). Babies and distinct names pool all states; the top-ten share is the median across the 51 states/DC."
+summary = (
+    st[st["year"].isin([1950, 1980, 2025])]
+    .groupby(["year", "sex"], observed=True)
+    .agg(babies=("count", "sum"), distinct_names=("name", "nunique"))
+    .join(concentration["median"].rename("top10_share"))
+    .reset_index()
+)
+summary["sex"] = summary["sex"].astype(str)
+summary["babies"] = summary["babies"].map("{:,}".format)
+summary["distinct_names"] = summary["distinct_names"].map("{:,}".format)
+summary["top10_share"] = summary["top10_share"].map("{:.1%}".format)
+summary.columns = ["Year", "Sex", "Published babies", "Distinct names",
+                   "Median top-10 share"]
+Markdown(summary.to_markdown(index=False, colalign=("left", "left", "right", "right", "right")))
+```
+
+**How @fig-concentration is built.** For every state, sex and year we take
+the ten most frequent names (`rank` ≤ 10) and divide their babies by all
+published babies in that state, sex and year. This *top-ten share* measures
+how concentrated naming is: 30% means three babies in ten received one of
+the ten most common names. Each line is the median of the 51 states/DC,
+and the band shows the middle 50% of states, so large and small states
+count equally.
+
+```{python}
+#| label: fig-concentration
+#| fig-cap: "Top-ten share of published state counts: median across the 51 states/DC (line) and middle 50% of states (band), 1910–2025. The shaded period before 1937 has less complete coverage."
+fig, ax = plt.subplots()
+for sex in ["F", "M"]:
+    s = concentration.xs(sex, level="sex")
+    ax.fill_between(s.index, s["q25"], s["q75"], color=COLORS[sex], alpha=0.15, lw=0)
+    ax.plot(s.index, s["median"], color=COLORS[sex], lw=2, label=SEX_LABEL[sex])
+ax.axvspan(1910, 1937, color="#eeeeee", zorder=0)
+ax.set(xlabel="Birth year", ylabel="Top-ten share of babies", xlim=(1910, 2025), ylim=(0, None))
+as_percent(ax)
+ax.legend(loc="upper right")
+plt.show()
+```
+
+The ten leading names account for a much smaller share of babies today
+than in 1950: in the median state, `{python} f"{med.loc[2025, 'F']:.1%}"`
+versus `{python} f"{med.loc[1950, 'F']:.1%}"` for girls and
+`{python} f"{med.loc[2025, 'M']:.1%}"` versus
+`{python} f"{med.loc[1950, 'M']:.1%}"` for boys. Naming has become far
+more diverse, and the gap between girls and boys has almost disappeared.
+This does not yet tell us whether states prefer the *same* names, or
+whether names change sex association; the next sections address those
+questions.
+
+## RQ1: popularity life cycles and spelling
+
+<!-- TODO: port Figures 2 (life cycles) and 3 (name endings) with simplified code. -->
+
+## RQ2: state naming profiles and convergence
+
+<!-- TODO: port Figures 4 (plain JSD vs rest of US) and 5 (distinctive names map). -->
+
+## RQ3: stability of name–sex associations
+
+<!-- TODO: port Figures 6 and 7 with missing records treated as zero. -->
+
+# Analysis
+
+## Popularity trajectories: k-means clustering
+
+<!-- TODO -->
+
+## Spelling and popularity period: ridge regression
+
+<!-- TODO -->
+
+## State profiles: hierarchical clustering
+
+<!-- TODO -->
+
+# Conclusion
+
+<!-- TODO -->
+
+# References {.unnumbered}
+
+- Lieberson, S., Dumais, S., & Baumann, S. (2000).
+  [The instability of androgynous names: The symbolic maintenance of gender boundaries](https://doi.org/10.1086/210431).
+  *American Journal of Sociology, 105*(5), 1249–1287.
+- Seguin, C., Julien, C., & Zhang, Y. (2021).
+  [The stability of androgynous names: Dynamics of gendered naming practices in the United States 1880–2016](https://doi.org/10.1016/j.poetic.2020.101501).
+  *Poetics, 85*, 101501.
+- US Social Security Administration.
+  [Beyond the Top 1000 Names](https://www.ssa.gov/oact/babynames/limits.html).
+  Accessed 16 November 2026.
+- US Social Security Administration.
+  [Background information for popular names](https://www.ssa.gov/oact/babynames/background.html).
+  Accessed 16 November 2026.
+- Elwin Freudiger.
+  [Course project template](https://github.com/Elwin-Freudiger/project-template).
+  Accessed 11 November 2026.
+
+# Reproducibility {.unnumbered}
+
+All code is included in this report: click **Show code** above any table or
+figure, or use the **Code** menu at the top of the page to view the full
+source. To reproduce the report:
+
+1. Download the SSA files into `data/raw/` as described in the
+   [repository README](https://github.com/TheEternalFool/group_project_dsfm).
+2. Run `notebooks/01_state_preparation.ipynb` to create the prepared tables.
+3. With Python 3.12 and `requirements.txt` installed, render this file:
+   `quarto render reports/final_AJ/final_AJ.qmd`.
