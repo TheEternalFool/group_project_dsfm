@@ -5414,17 +5414,36 @@ Figure 12: Groups of states with similar naming profiles in four decades (hiera
 <span id="cb29-1314"><a href="#cb29-1314" aria-hidden="true" tabindex="-1"></a>  <span class="co">[</span><span class="ot">Course project template</span><span class="co">](https://github.com/Elwin-Freudiger/project-template)</span>.</span>
 <span id="cb29-1315"><a href="#cb29-1315" aria-hidden="true" tabindex="-1"></a>  Accessed 11 November 2026.</span>
 <span id="cb29-1316"><a href="#cb29-1316" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-1317"><a href="#cb29-1317" aria-hidden="true" tabindex="-1"></a><span class="fu"># Reproducibility {.unnumbered}</span></span>
-<span id="cb29-1318"><a href="#cb29-1318" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-1319"><a href="#cb29-1319" aria-hidden="true" tabindex="-1"></a>All code is included in this report: click **Show code** above any table or</span>
-<span id="cb29-1320"><a href="#cb29-1320" aria-hidden="true" tabindex="-1"></a>figure, or use the **Code** menu at the top of the page to view the full</span>
-<span id="cb29-1321"><a href="#cb29-1321" aria-hidden="true" tabindex="-1"></a>source. To reproduce the report:</span>
-<span id="cb29-1322"><a href="#cb29-1322" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-1323"><a href="#cb29-1323" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>Download the SSA files into <span class="in">`data/raw/`</span> as described in the</span>
-<span id="cb29-1324"><a href="#cb29-1324" aria-hidden="true" tabindex="-1"></a>   <span class="co">[</span><span class="ot">repository README</span><span class="co">](https://github.com/TheEternalFool/group_project_dsfm)</span>.</span>
-<span id="cb29-1325"><a href="#cb29-1325" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>Run <span class="in">`notebooks/01_state_preparation.ipynb`</span> to create the prepared tables.</span>
-<span id="cb29-1326"><a href="#cb29-1326" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>With Python 3.12 and <span class="in">`requirements.txt`</span> installed, render this file:</span>
-<span id="cb29-1327"><a href="#cb29-1327" aria-hidden="true" tabindex="-1"></a>   <span class="in">`quarto render reports/final_AJ/final_AJ.qmd`</span>.</span>
+<span id="cb29-1319"><a href="#cb29-1319" aria-hidden="true" tabindex="-1"></a><span class="in">```{python}</span></span>
+<span id="cb29-1320"><a href="#cb29-1320" aria-hidden="true" tabindex="-1"></a><span class="co">#| label: abstract-check</span></span>
+<span id="cb29-1321"><a href="#cb29-1321" aria-hidden="true" tabindex="-1"></a><span class="co">#| include: false</span></span>
+<span id="cb29-1322"><a href="#cb29-1322" aria-hidden="true" tabindex="-1"></a><span class="co"># The abstract is plain text (Quarto cannot run code there), so check that</span></span>
+<span id="cb29-1323"><a href="#cb29-1323" aria-hidden="true" tabindex="-1"></a><span class="co"># its numbers still match the analysis; rendering fails if they drift.</span></span>
+<span id="cb29-1324"><a href="#cb29-1324" aria-hidden="true" tabindex="-1"></a>abstract_numbers <span class="op">=</span> {</span>
+<span id="cb29-1325"><a href="#cb29-1325" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;series in k-means&quot;</span>: (<span class="bu">len</span>(series), <span class="dv">815</span>),</span>
+<span id="cb29-1326"><a href="#cb29-1326" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;classics 1900-24 (%)&quot;</span>: (<span class="bu">round</span>(<span class="dv">100</span> <span class="op">*</span> shape_by_era.iloc[<span class="dv">0</span>][<span class="st">&quot;Classic&quot;</span>]), <span class="dv">82</span>),</span>
+<span id="cb29-1327"><a href="#cb29-1327" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;classics 1975-2005 (%)&quot;</span>: (<span class="bu">round</span>(<span class="dv">100</span> <span class="op">*</span> shape_by_era.iloc[<span class="op">-</span><span class="dv">1</span>][<span class="st">&quot;Classic&quot;</span>]), <span class="dv">20</span>),</span>
+<span id="cb29-1328"><a href="#cb29-1328" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;ridge MAE (years)&quot;</span>: (<span class="bu">round</span>(ridge_mae), <span class="dv">14</span>),</span>
+<span id="cb29-1329"><a href="#cb29-1329" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;baseline MAE (years)&quot;</span>: (<span class="bu">round</span>(scores[<span class="st">&quot;MAE (years)&quot;</span>].iloc[<span class="dv">0</span>]), <span class="dv">22</span>),</span>
+<span id="cb29-1330"><a href="#cb29-1330" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;male to female&quot;</span>: (<span class="bu">len</span>(m2f), <span class="dv">28</span>),</span>
+<span id="cb29-1331"><a href="#cb29-1331" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;female to male&quot;</span>: (<span class="bu">len</span>(f2m), <span class="dv">2</span>),</span>
+<span id="cb29-1332"><a href="#cb29-1332" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb29-1333"><a href="#cb29-1333" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, (computed, written) <span class="kw">in</span> abstract_numbers.items():</span>
+<span id="cb29-1334"><a href="#cb29-1334" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> computed <span class="op">==</span> written, <span class="ss">f&quot;Abstract out of date: </span><span class="sc">{</span>label<span class="sc">}</span><span class="ss"> is </span><span class="sc">{</span>computed<span class="sc">}</span><span class="ss">, not </span><span class="sc">{</span>written<span class="sc">}</span><span class="ss">&quot;</span></span>
+<span id="cb29-1335"><a href="#cb29-1335" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> <span class="fl">2.5</span> <span class="op">&lt;=</span> shared_share.loc[<span class="dv">2025</span>] <span class="op">/</span> shared_share.loc[<span class="dv">1985</span>] <span class="op">&lt;=</span> <span class="fl">3.5</span>, <span class="st">&quot;&#39;roughly tripled&#39; no longer holds&quot;</span></span>
+<span id="cb29-1336"><a href="#cb29-1336" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb29-1337"><a href="#cb29-1337" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-1338"><a href="#cb29-1338" aria-hidden="true" tabindex="-1"></a><span class="fu"># Reproducibility {.unnumbered}</span></span>
+<span id="cb29-1339"><a href="#cb29-1339" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-1340"><a href="#cb29-1340" aria-hidden="true" tabindex="-1"></a>All code is included in this report: click **Show code** above any table or</span>
+<span id="cb29-1341"><a href="#cb29-1341" aria-hidden="true" tabindex="-1"></a>figure, or use the **Code** menu at the top of the page to view the full</span>
+<span id="cb29-1342"><a href="#cb29-1342" aria-hidden="true" tabindex="-1"></a>source. To reproduce the report:</span>
+<span id="cb29-1343"><a href="#cb29-1343" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-1344"><a href="#cb29-1344" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>Download the SSA files into <span class="in">`data/raw/`</span> as described in the</span>
+<span id="cb29-1345"><a href="#cb29-1345" aria-hidden="true" tabindex="-1"></a>   <span class="co">[</span><span class="ot">repository README</span><span class="co">](https://github.com/TheEternalFool/group_project_dsfm)</span>.</span>
+<span id="cb29-1346"><a href="#cb29-1346" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>Run <span class="in">`notebooks/01_state_preparation.ipynb`</span> to create the prepared tables.</span>
+<span id="cb29-1347"><a href="#cb29-1347" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>With Python 3.12 and <span class="in">`requirements.txt`</span> installed, render this file:</span>
+<span id="cb29-1348"><a href="#cb29-1348" aria-hidden="true" tabindex="-1"></a>   <span class="in">`quarto render reports/final_AJ/final_AJ.qmd`</span>.</span>
 </code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
