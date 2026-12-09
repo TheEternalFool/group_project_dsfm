@@ -13,10 +13,10 @@ and changes in name–sex associations.
 
 ## Report and reference documents
 
-- **Project update:** [HTML](reports/update_AJ.html) · [PDF](reports/update_AJ.pdf) · [Quarto source](reports/update_AJ.qmd)
-- [Data dictionary](docs/data_dictionary.md): fields, preparation rules and limitations.
-- [Course requirements](docs/course_requirements.md): deadlines, submission formats and marking rubric.
-- [Project proposal](docs/project_proposal.pdf).
+- **Project update:** [HTML](reports/update_AJ/update_AJ.html) · [PDF](reports/update_AJ/update_AJ.pdf) · [Quarto source](reports/update_AJ/update_AJ.qmd)
+- [Data dictionary](reports/project_proposal/data_dictionary.md): fields, preparation rules and limitations.
+- [Course requirements](reports/project_proposal/course_requirements.md): deadlines, submission formats and marking rubric.
+- [Project proposal](reports/project_proposal/project_proposal.pdf).
 
 ## Data and analysis
 
@@ -57,21 +57,17 @@ python -m jupyterlab
 On Windows, create the environment with `py -3.12 -m venv .venv` and activate
 it with `.venv\Scripts\Activate.ps1`.
 
-Run these notebooks in order:
+Run these notebooks in order, with `notebooks/` as the working directory for
+each kernel. The notebook paths are relative to that directory.
 
 1. [00_setup.ipynb](notebooks/00_setup.ipynb): display the environment and paths.
 2. [01_state_preparation.ipynb](notebooks/01_state_preparation.ipynb): load, inspect and prepare both datasets.
 3. [02_state_eda.ipynb](notebooks/02_state_eda.ipynb): analyse all three research questions using national and state data; generate the report's seven figures and supporting tables.
 
 Prepared CSVs go to `data/processed/`; figures and result tables go to
-`reports/`. With [Quarto](https://quarto.org/) installed, render the report
+`reports/update_AJ/`. With [Quarto](https://quarto.org/) installed, render the report
 from the repository root:
 
 ```bash
-quarto render reports/update_AJ.qmd
+quarto render reports/update_AJ/update_AJ.qmd
 ```
-
-The report narrative and EDA interpretation are maintained in
-`reports/update_AJ.qmd`. Check them against notebook outputs after analysis
-changes. The PDF is exported from the rendered HTML; inspect both formats
-after report changes.
