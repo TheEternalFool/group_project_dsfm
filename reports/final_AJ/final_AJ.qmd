@@ -57,6 +57,20 @@ format:
     code-tools: true
     code-overflow: wrap
     anchor-sections: false
+  typst:
+    output-file: final_AJ.pdf
+    toc: true
+    toc-title: "Contents"
+    toc-depth: 2
+    number-sections: true
+    number-depth: 2
+    echo: false
+    papersize: a4
+    margin:
+      x: 2.2cm
+      y: 2.2cm
+    fontsize: 10pt
+    fig-width: 9
 jupyter: python3
 execute:
   echo: true
@@ -1318,7 +1332,7 @@ shown = shown.map(lambda v: "–" if pd.isna(v) else f"{v:.2f}")
 shown.columns = ["Sil. k=2", "k=3", "k=4", "k=5", "k=6", "Cophenetic",
                  "ARI complete linkage", "ARI previous decade"]
 shown.index = [f"{d}s" for d in shown.index]
-Markdown(shown.to_markdown())
+Markdown(shown.to_markdown(disable_numparse=True))
 ```
 
 **Choosing k.** The silhouette scores are low in every decade
@@ -1485,7 +1499,7 @@ for min_babies in [500, 1000, 2000]:
     for low, high in [(0.2, 0.8), (0.3, 0.7), (0.4, 0.6)]:
         n, to_f, to_m = count_shifts(min_babies, low, high)
         grid.append({"Minimum babies per period": f"{min_babies:,}",
-                     "Large shift": f"below {low:.0%} → above {high:.0%}",
+                     "Large shift": f"{low:.0%} → {high:.0%}",
                      "Names": f"{n:,}", "Male → female": to_f, "Female → male": to_m,
                      "p-value": binomtest(to_f, to_f + to_m, 0.5).pvalue if to_f + to_m else np.nan})
 grid = pd.DataFrame(grid)
@@ -1526,7 +1540,7 @@ path_table = pd.DataFrame({
 
 ```{python}
 #| label: tbl-rq3-sensitivity
-#| tbl-cap: "Sensitivity of the name–sex shift counts to the minimum number of babies and to the definition of a large shift. The main analysis is 1,000 babies and 30% → 70%. p-value: two-sided binomial test of equal probability in both directions."
+#| tbl-cap: "Sensitivity of the name–sex shift counts to the minimum number of babies and to the definition of a large shift (female share below the first value in the first period and above the second value in 2016–2025, or the reverse). The main analysis is 1,000 babies and 30% → 70%. p-value: two-sided binomial test of equal probability in both directions."
 shown = grid.copy()
 shown["p-value"] = shown["p-value"].map(lambda p: "<0.001" if p < 0.001 else f"{p:.3f}")
 Markdown(shown.to_markdown(index=False))
@@ -1711,9 +1725,19 @@ assert shared_share.idxmax() >= 2016, "'record share' of gender-mixed names no l
 
 # Reproducibility {.unnumbered}
 
+::: {.content-visible when-format="html"}
 All code is included in this report: click **Show code** above any table or
 figure, or use the **Code** menu at the top of the page to view the full
-source. To reproduce the report:
+source.
+:::
+
+::: {.content-visible unless-format="html"}
+This PDF hides the code. The full code is in the Quarto source
+`final_AJ.qmd`, and is shown next to every table and figure in the HTML
+version of this report, `final_AJ.html`.
+:::
+
+To reproduce the report:
 
 1. Download the SSA files into `data/raw/` as described in the
    [repository README](https://github.com/TheEternalFool/group_project_dsfm).
@@ -1731,6 +1755,7 @@ when the report is rendered.
 ```{python}
 #| label: preparation-code
 #| eval: false
+#| echo: true
 #| code-summary: "Show the data preparation code"
 from pathlib import Path
 
