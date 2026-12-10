@@ -25,9 +25,9 @@ abstract: |
   using the Social Security Administration's national (1880–2025) and state
   (1910–2025) baby-name data. Naming has become far more
   diverse: the ten most common names now cover about one baby in ten,
-  against 28% of girls and 36% of boys in 1950. k-means clustering of the
+  against 28% of girls and 36% of boys in 1950. Applying k-means clustering to the
   popularity curves of 815 popular name–sex series identifies three life
-  cycles (classics, fads, and names that rise and fade slowly) and shows
+  cycles (classics, fads and names that rise quickly and fade slowly) and shows
   that classics fell from 82% of names peaking in 1900–24 to 20% of those
   peaking in 1975–2005. A ridge regression on character n-grams predicts
   when an unseen name was popular with a mean error of 14 years, against
@@ -36,8 +36,8 @@ abstract: |
   hierarchical clustering still finds a moderate regional structure: the
   core South has stayed together for a century, while in the 2010s the
   Northeast and the Southwest form one group. Most common names keep a
-  stable association with one sex, but complete switches run almost only
-  from boys to girls (28 against 2, p < 0.001), while gender-mixed names
+  stable association with one sex, but complete switches run almost exclusively
+  from boys to girls (28 against 2, p < 0.001), and gender-mixed names
   now account for a record share of babies. These results describe
   aggregate patterns, not individuals, and suggest that names should be
   used with care as proxies for age, sex or origin.
@@ -121,6 +121,25 @@ def as_percent(ax, axis="y"):
 
 # Introduction
 
+## Motivation
+
+A first name is one of the few personal details recorded almost everywhere:
+in birth registers, customer databases, surveys and job applications. This
+makes names attractive as data. Researchers and companies use them to
+estimate a person's sex, age or background when these are not recorded,
+for example with lists that link first names to demographic groups
+(Tzioumis, 2018). Such estimates are only as good as the stability of the
+link between a name and the characteristic it is used for. If the
+popularity of names rises and falls quickly, if the same name means
+different things in different states, or if a name moves from boys to
+girls, names become weaker signals.
+
+Names are also a rare window on cultural change. Parents choose them freely,
+without price or supply constraints, and the US Social Security
+Administration has recorded them for every year since 1880. Changes in
+naming therefore show how tastes spread through time and space with an
+unusual level of detail.
+
 ## Goals and research questions
 
 We study how naming preferences change across generations and places, and
@@ -136,12 +155,34 @@ organise the analysis.
 These questions concern aggregate associations. A name cannot establish an
 individual's sex or gender, and the data do not show why parents chose it.
 
-The third question builds on two studies.
-[Lieberson, Dumais and Baumann (2000)](https://doi.org/10.1086/210431)
+## Related work
+
+**Time.** Twenge, Abebe and Campbell (2010) show that American parents
+have increasingly chosen less common names, especially in recent decades, which they link to a growing value placed on
+uniqueness. [Hahn and Bentley (2003)](https://doi.org/10.1098/rsbl.2003.0045)
+show that the distribution of name frequencies can be reproduced by a
+simple model in which parents copy names at random from the previous
+generation, so some names become popular for no particular reason.
+[Berger and Le Mens (2009)](https://doi.org/10.1073/pnas.0812647106) find,
+in US and French data, that names that rise quickly also fall quickly,
+because parents avoid names they perceive as fads. Our first question
+builds on these studies: we measure concentration over time, classify the
+shapes of popularity curves, and ask whether the share of short-lived
+names has grown.
+
+**Place.** [Barucca et al. (2015)](https://doi.org/10.1073/pnas.1507143112)
+correlate the name distributions of US states from 1910 onwards and find
+that, for most of the twentieth century, the main division was between
+northern and southern states, while it has recently become one between the
+coasts and the centre of the country. Our second question measures how far
+states have converged towards a national pattern and whether regional
+groups remain.
+
+**Sex.** [Lieberson, Dumais and Baumann (2000)](https://doi.org/10.1086/210431)
 emphasise asymmetric changes in androgynous names, particularly declining
 male use as female use increases.
 [Seguin, Julien and Zhang (2021)](https://doi.org/10.1016/j.poetic.2020.101501)
-emphasise the persistence of many androgynous names and the role of changing
+highlight the persistence of many androgynous names and the role of changing
 spelling preferences. Our threshold-based comparison of historically common
 names addresses related patterns; it is not a direct replication of either
 study.
@@ -167,12 +208,12 @@ to interpret or more robust to the limits of the data.
   historically and recently, only about 30 make a large shift, and all but
   two in the same direction: too few to train and evaluate a classifier
   honestly. We keep the female-share trajectory clustering planned in the
-  proposal and add a statistical test and a sensitivity analysis instead
+  proposal and, instead of a classifier, add a statistical test and a sensitivity analysis
   (Section 4.4).
 - **Suppressed counts.** SSA does not publish counts below five. For the
   project update we carried bounds of 0–4 for every missing count. This
   left the main results unchanged (for example, the same 1,875 eligible
-  names and the same 28 and 2 shifts in Section 3.4), so the final analysis
+  names and the same 28 male-to-female and 2 female-to-male shifts in Section 3.4), so the final analysis
   treats a missing record as zero, states this limitation where it matters,
   and compares state profiles on short lists of common names that are
   published even in small states. As promised in the proposal, the key
@@ -253,8 +294,8 @@ recorded on the application (`F` and `M`).
 The source data have five variables, fewer than the eight to twelve
 suggested in the course guidelines. The derived variables and measures above
 give the analysis numerical, categorical, time and text variables, but
-they add no independent information: the depth of the data comes from its
-size (over 8.8 million rows) and its long time span.
+they add no independent information: the depth of the data comes from their
+size (over 8.8 million rows) and their long time span.
 
 ## Preprocessing
 
@@ -314,10 +355,17 @@ the most distinctive names of each state.
   national total.
 - **Shares are of published counts.** Every share uses the published total
   of the same group as its denominator, not all births.
-- **Early coverage.** Before 1937 fewer births were registered, so we read
+- **Early coverage.** Before 1937 fewer births are covered by the data, so we read
   early-period results with care and shade that period in the figures.
+- **Skewed counts and outliers.** Counts are extremely uneven: a handful of
+  names reach tens of thousands of babies a year while most names have
+  only a few. We therefore compare *shares* and use medians and interquartile
+  ranges rather than means. Small states behave like outliers in some
+  measures because chance plays a larger role, which we correct for in
+  @fig-divergence; DC and Hawaii are outliers in naming profiles and are
+  analysed separately in Section 4.3.
 
-# Exploratory Data Analysis
+# Exploratory data analysis
 
 ## Summary statistics and naming concentration
 
@@ -355,7 +403,7 @@ summary["babies"] = summary["babies"].map("{:,}".format)
 summary["distinct_names"] = summary["distinct_names"].map("{:,}".format)
 summary["top10_share"] = summary["top10_share"].map("{:.1%}".format)
 summary.columns = ["Year", "Sex", "Published babies", "Distinct names",
-                   "Median top-10 share"]
+                   "Median top-ten share"]
 Markdown(summary.to_markdown(index=False, colalign=("left", "left", "right", "right", "right")))
 ```
 
@@ -389,7 +437,7 @@ versus `{python} f"{med.loc[1950, 'F']:.1%}"` for girls and
 `{python} f"{med.loc[1950, 'M']:.1%}"` for boys. Naming has become far
 more diverse, and the gap between girls and boys has almost disappeared.
 This does not yet tell us whether states prefer the *same* names, or
-whether names change sex association; the next sections address those
+whether names change their sex association; the next sections address those
 questions.
 
 ## RQ1: popularity life cycles and spelling
@@ -522,6 +570,13 @@ rise from `{python} f"{decade_share('F', 'a', 1940):.0%}"` to
 to period, the letters of a name should carry information about *when* it
 was popular. Section 4.2 tests this with a predictive model.
 
+**What this means for the analysis.** @fig-life-cycles averages many
+curves, so it cannot tell whether every name now fades faster or whether
+the *mix* of names has changed, with more fads and fewer classics. Section
+4.1 answers this by clustering the individual curves. @fig-endings looks
+only at the final letter; Section 4.2 uses whole letter patterns to predict the
+period of a name.
+
 ## RQ2: state naming profiles and convergence
 
 ```{python}
@@ -570,7 +625,7 @@ list because a name is only published when a state has at least five babies
 with it: with a long list, small states would show many artificial zeros.
 For each state we compare two distributions over those names: the state's
 own babies and the babies of all other states combined. The comparison uses
-the **Jensen–Shannon distance** (JSD), which is 0 when the two
+the **Jensen–Shannon distance** (JSD; Lin, 1991), which is 0 when the two
 distributions are identical and 1 when they share no names.
 
 A state with few babies looks different from the rest of the country partly
@@ -638,7 +693,7 @@ tiles = top_names.pivot(index="state", columns="sex", values="name")
 name, its share of the state's babies divided by its share of babies in all
 other states (the *over-representation ratio*). Only names with at least 200
 babies in the state are considered, and placeholder names are excluded. Each
-tile shows the female and male name with the highest ratio; the tile shade
+tile shows the girls' and boys' names with the highest ratio; the tile shade
 is the state's 2025 adjusted distance from the rest of the US
 (@fig-divergence), averaged over girls and boys and rescaled from lightest
 (closest to the rest of the US) to darkest (furthest).
@@ -672,13 +727,20 @@ plt.show()
 ```
 
 **States also have their own favourite names.** The selected names are,
-in the median, `{python} f"{top_names['ratio'].median():.1f}"` times more
+at the median, `{python} f"{top_names['ratio'].median():.1f}"` times more
 common in their state than elsewhere. Examples include *Abdullahi* in
 Minnesota, *Rochel* and *Binyomin* in New Jersey, *Kai* and *Kaia* in Hawaii,
 and *Landry* and *Beaux* in Louisiana. These are relative preferences, not
 the most common names in each state. Language, community composition and
 regional culture are plausible explanations, but the data contain no
 variables that could confirm them.
+
+**What this means for the analysis.** @fig-divergence and @fig-map compare
+each state with the rest of the country.
+Neither shows whether some states resemble each other, forming regions.
+Section 4.3 therefore compares every pair of states and groups similar
+ones with hierarchical clustering, using the same distance and name lists
+as @fig-divergence.
 
 ## RQ3: stability of name–sex associations {#sec-rq3-stability}
 
@@ -730,8 +792,8 @@ more than 100 years. A name *shifts* if it goes from under 30% female
 (predominantly male) to over 70% female (predominantly female), or the
 reverse. Panel B shows, for each year, the share of all babies whose name
 is between 20% and 80% female, a simple measure of how common gender-mixed
-names are; the wider band counts a name as mixed only when both sexes use
-it substantially. These cut-offs are conventional choices, and
+names are; with this band, a name counts as mixed only when both sexes
+use it substantially. These cut-offs are conventional choices, and
 @sec-rq3-analysis shows that the conclusions hold under alternatives.
 
 ```{python}
@@ -764,7 +826,7 @@ girls.** Of `{python} f"{len(cohort):,}"` eligible names,
 predominantly with the same sex in both periods, and
 `{python} f"{len(cohort) - stable.sum() - len(m2f) - len(f2m):,}"` are
 between 30% and 70% female in at least one period. (Together these form
-the grey "no large shift" group in @fig-switch.)
+the grey "no large shift" group in @fig-switch.) Of the large shifts,
 `{python} len(m2f)` move from mainly male to mainly female, against only
 `{python} len(f2m)` in the other direction, which matches the asymmetry
 described by Lieberson et al. (2000). These results cover names that were
@@ -776,7 +838,7 @@ Gender-mixed names have become more common, but not steadily
 `{python} f"{shared_share.loc[1940:1990].min():.1%}"` and
 `{python} f"{shared_share.loc[1940:1990].max():.1%}"` from 1940 to 1990,
 then rose to a peak of `{python} f"{shared_share.max():.1%}"` in
-`{python} int(shared_share.idxmax())`, the highest level on record, and is
+`{python} int(shared_share.idxmax())`, the highest level on record, and stood at
 `{python} f"{shared_share.loc[2025]:.1%}"` in 2025.
 
 **How @fig-switchers is built.** We take the six most common male-to-female
@@ -786,7 +848,7 @@ are left blank because the share would be unreliable.
 
 ```{python}
 #| label: fig-switchers
-#| fig-cap: "Female share by year for the six largest male-to-female shifts (blue) and the two female-to-male shifts (orange). Years with fewer than 200 babies are not shown."
+#| fig-cap: "Female share by year for the six most common male-to-female names (blue) and the two female-to-male shifts (orange). Years with fewer than 200 babies are not shown."
 chosen = list(m2f.index[:6]) + list(f2m.index[:2])
 fig, axes = plt.subplots(2, 4, figsize=(10.5, 5), sharex=True, sharey=True)
 for name, ax in zip(chosen, axes.flat):
@@ -804,12 +866,18 @@ fig.tight_layout()
 plt.show()
 ```
 
-The largest male-to-female shifts are
+The most common male-to-female names are
 `{python} ", ".join(m2f.index[:5])` and `{python} m2f.index[5]`; the
 female-to-male shifts are `{python} " and ".join(f2m.index[:2])`. Their
 paths differ: some cross over quickly, others move back and forth or stay
 mixed for decades. A change between two endpoints is therefore not always
 a smooth or permanent switch.
+
+**What this means for the analysis.** Two questions remain open. The
+imbalance of `{python} len(m2f)` against `{python} len(f2m)` rests on few
+names and on chosen thresholds, so it needs a statistical test and a
+sensitivity analysis. And because the endpoint comparison ignores the path
+between the two periods, Section 4.4 also clusters whole female-share trajectories.
 
 # Analysis
 
@@ -826,8 +894,8 @@ become more or less common over time.
 own peak, from 20 years before to 20 years after the peak. Because every
 series peaks between 1900 and 2005, the whole window is always inside the
 data. Dividing by the peak removes differences in *how* popular a name
-was, so the clustering compares only the *shape* of the curve. k-means
-then splits the series into *k* groups so that the curves within each
+was, so the clustering compares only the *shape* of the curve. The
+k-means algorithm (MacQueen, 1967) then splits the series into *k* groups so that the curves within each
 group are as close as possible to the group's average curve (its
 *centroid*), measured by squared Euclidean distance.
 
@@ -879,7 +947,7 @@ plt.show()
 ```
 
 **Choosing k.** The inertia curve (@fig-kmeans-select A) bends gradually,
-without a clear elbow. The silhouette score is highest for k = 2
+without a clear elbow. The silhouette score (Rousseeuw, 1987) is highest for k = 2
 (`{python} f"{k_scores.loc[2, 'silhouette']:.2f}"`), but two groups only
 separate long-lived from short-lived names. k = 3 and k = 4 score the same
 (`{python} f"{k_scores.loc[3, 'silhouette']:.2f}"` and
@@ -887,7 +955,7 @@ separate long-lived from short-lived names. k = 3 and k = 4 score the same
 k = 3. This is a judgement call: the data do not single out one value of k,
 and we prefer the smallest number of groups that separates more than two
 shapes. The grouping is reasonably stable: refitting on 30 bootstrap
-samples gives a median adjusted Rand index of
+samples gives a median adjusted Rand index (Hubert & Arabie, 1985) of
 `{python} f"{np.median(boot_ari):.2f}"` with the full-data grouping (lowest
 `{python} f"{boot_ari.min():.2f}"`; 1 means identical groupings). The modest
 silhouette values tell us the shapes form a continuum rather than sharply
@@ -1045,6 +1113,44 @@ peaking in 1925–49 to
 `{python} f"{kmeans_robust.iloc[1]['Classics 1975–2005']:.0%}"` of those
 peaking in 1975–2005.
 
+**Model assumptions.** The k-means algorithm assigns each curve to the nearest centroid
+in Euclidean distance, so it works best when all variables are on the same
+scale and the groups are compact, of similar spread and not too unequal in
+size. The first condition holds by construction: every variable is a share
+relative to the peak, between 0 and 1. We check the others below, and
+compare the result with Ward hierarchical clustering, which merges curves
+step by step instead of fitting centroids.
+
+```{python}
+#| label: kmeans-assumptions
+from sklearn.cluster import AgglomerativeClustering
+
+X_arr = np.asarray(X)
+spread_by_cluster = pd.Series(
+    {label_of[c]: np.sqrt(((X_arr[model.labels_ == c] - model.cluster_centers_[c]) ** 2)
+                          .sum(axis=1).mean())
+     for c in range(K)})
+size_by_cluster = series["shape"].value_counts()
+ward_labels = AgglomerativeClustering(n_clusters=K, linkage="ward").fit_predict(X_arr)
+ward_ari = adjusted_rand_score(model.labels_, ward_labels)
+# Name Ward's groups the same way (widest curves = classics) and redo the trend.
+ward_width = series["years_near_peak"].groupby(ward_labels).median()
+ward_classic = (ward_labels == ward_width.idxmax())
+ward_trend = pd.Series(ward_classic, index=series.index).groupby(series["era"], observed=True).mean()
+```
+
+The three clusters have similar sizes
+(`{python} int(size_by_cluster.min())`–`{python} int(size_by_cluster.max())`
+series) and similar spreads: the typical distance of a curve to its
+centroid ranges from `{python} f"{spread_by_cluster.min():.2f}"` to
+`{python} f"{spread_by_cluster.max():.2f}"`. Ward clustering, however,
+assigns many individual curves differently (adjusted Rand index with
+k-means `{python} f"{ward_ari:.2f}"`). This confirms that the curves form a
+continuum, so the boundaries between shapes depend on the method. The
+main finding does not: with Ward's groups, classics fall from
+`{python} f"{ward_trend.iloc[0]:.0%}"` of names peaking in 1900–24 to
+`{python} f"{ward_trend.iloc[-1]:.0%}"` of those peaking in 1975–2005.
+
 **Limitations.** The clusters describe only names that became popular, and
 early classics may have been popular before 1880, outside our window. The
 choice of k involves judgement, and the silhouette scores show that the
@@ -1069,13 +1175,13 @@ start and end of the name. *Jayden*, for instance, contains `j`, `ja`,
 a 0/1 variable, so there are thousands of correlated features. We add the
 recorded sex as one more 0/1 variable.
 
-**Model.** **Ridge regression** is a linear regression with an L2 penalty:
+**Model.** **Ridge regression** (Hoerl & Kennard, 1970) is a linear regression with an L2 penalty:
 it shrinks the coefficients towards zero, which prevents overfitting when
 there are many correlated features. The strength of the penalty (α) and
 the maximum n-gram length are chosen by five-fold cross-validation on the
 training set only.
 
-**Validation.** We keep 20% of the names aside as a test set. Both sexes of
+**Validation.** We set aside 20% of the names as a test set. Both sexes of
 a spelling always fall in the same set, so the test measures performance
 on **unseen spellings**. We compare the model's mean absolute error (MAE),
 in years, with two simple baselines: predicting the average of the
@@ -1211,6 +1317,92 @@ middle, so the earliest names are predicted too late and the most recent
 too early. This is expected from a penalised linear model trained on a
 sample where most names peak after 1980.
 
+**Model assumptions and diagnostics.** Ridge regression is used here for
+prediction, so its accuracy is judged on unseen names rather than on
+p-values. Its assumptions still matter for how far the results can be
+trusted, and we check them on the test-set residuals (actual minus
+predicted average birth year, @fig-ridge-diagnostics).
+
+```{python}
+#| label: ridge-diagnostics
+from scipy import stats
+
+resid = test["mean_year"] - test["predicted"]
+resid_skew = stats.skew(resid)
+resid_kurt = stats.kurtosis(resid)  # excess kurtosis: 0 for a normal distribution
+# Spread of the residuals across the range of predictions (equal spread = homoscedastic).
+pred_bins = pd.qcut(test["predicted"], 5)
+spread = resid.groupby(pred_bins, observed=True).std()
+def bin_text(interval):
+    """Describe a prediction bin; the outer bins are open-ended."""
+    position = list(spread.index).index(interval)
+    if position == 0:
+        return f"predicted before {interval.right:.0f}"
+    if position == len(spread) - 1:
+        return f"predicted after {interval.left:.0f}"
+    return f"predicted {interval.left:.0f}–{interval.right:.0f}"
+widest, narrowest = bin_text(spread.idxmax()), bin_text(spread.idxmin())
+# Residuals against the actual year reveal shrinkage towards the middle.
+shrink_corr = np.corrcoef(test["mean_year"], resid)[0, 1]
+pred_corr = np.corrcoef(test["predicted"], resid)[0, 1]
+# Collinearity: overlapping n-grams (e.g. "nn", "nni", "nnie") share information.
+X_train = fitted.named_steps["features"].transform(train[["name", "sex"]])
+n_features = X_train.shape[1]
+```
+
+```{python}
+#| label: fig-ridge-diagnostics
+#| fig-cap: "Residual diagnostics for the ridge regression (test set). A: residuals against predicted year, with the median residual in five bins of the prediction (orange). B: normal Q–Q plot of the standardised residuals; points on the line would mean normally distributed residuals."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.2))
+a.scatter(test["predicted"], resid, s=6, alpha=0.35, color="#55799f", lw=0)
+a.axhline(0, color="#555555", lw=0.8)
+bin_mid = test["predicted"].groupby(pred_bins, observed=True).median()
+a.plot(bin_mid, resid.groupby(pred_bins, observed=True).median(), "o-", color="#c0602b")
+a.set(title="A. Residuals vs predicted", xlabel="Predicted average birth year",
+      ylabel="Residual (actual − predicted, years)")
+(osm, osr), (slope, intercept, _) = stats.probplot((resid - resid.mean()) / resid.std())
+b.scatter(osm, osr, s=6, alpha=0.35, color="#55799f", lw=0)
+b.plot(osm, slope * osm + intercept, color="#c0602b", ls="--", lw=1)
+b.set(title="B. Normal Q–Q plot", xlabel="Theoretical quantiles",
+      ylabel="Standardised residuals")
+fig.tight_layout()
+plt.show()
+```
+
+- **Linearity and mean zero.** The residuals average
+  `{python} f"{resid.mean():.1f}"` years and show little trend against the
+  prediction (correlation `{python} f"{pred_corr:.2f}"`, Panel A). Against
+  the *actual* year, however, they are strongly correlated
+  (`{python} f"{shrink_corr:.2f}"`): this is the shrinkage towards the
+  middle visible in @fig-ridge, so the model is least reliable for the
+  oldest and newest names.
+- **Constant variance.** The spread of the residuals (standard deviation)
+  ranges from `{python} f"{spread.min():.0f}"` years (names
+  `{python} narrowest`) to `{python} f"{spread.max():.0f}"` years (names
+  `{python} widest`), so the
+  constant-variance assumption does not hold: errors are about twice as
+  large in some periods as in others. Part of the pattern is mechanical:
+  no name can have an average birth year after 2025, so a name predicted
+  late cannot turn out much later than predicted (the diagonal edge in
+  Panel A).
+  This does not bias the predictions,
+  but the mean error of `{python} f"{ridge_mae:.0f}"` years is an average
+  over very different levels of precision.
+- **Normality.** The Q–Q plot (Panel B) follows the line closely except in
+  the lower tail, where a few names are predicted far too late (skewness
+  `{python} f"{resid_skew:.2f}"`, excess kurtosis
+  `{python} f"{resid_kurt:.2f}"`; both are 0 for a normal distribution).
+  Normal residuals are needed for classical confidence intervals on the
+  coefficients, which we do not use; our intervals come from the
+  bootstrap, which does not assume normality.
+- **Independence and collinearity.** Both sexes of a spelling are kept in
+  the same set, so the test names are not copies of training names. The
+  `{python} f"{n_features:,}"` n-gram features overlap heavily (*nn*,
+  *nni* and *nnie* carry similar information). This collinearity is the
+  reason for the ridge penalty, which keeps the coefficients stable, but it
+  also means single coefficients in @fig-ridge B should be read as
+  indications, not as separate effects.
+
 This answers the second part of RQ1: **spelling carries real information
 about a name's period**, well beyond its final letter. The model does not
 explain *why* these patterns change, and an error of about
@@ -1242,7 +1434,7 @@ gives groups of states.
 DC and Hawaii are analysed separately. DC is a city rather than a state,
 and both have very distinctive profiles: Hawaii is among the last three
 areas to join the tree in every decade, and DC is one of the last two from
-the 1970s onwards (see @fig-dendrogram). If they were kept, they would
+the 1970s onwards (@fig-dendrogram shows the 2010s). If they were kept, they would
 form groups of their own and hide the structure among the other states. We
 cluster the remaining 49 states.
 
@@ -1250,7 +1442,7 @@ cluster the remaining 49 states.
 compute the average silhouette score (as in Section 4.1, here on the
 Jensen–Shannon distances) for 2 to 6 groups. We then check (i)
 how faithfully the tree preserves the original distances (*cophenetic
-correlation*, 1 = perfectly), (ii) whether a different linkage rule
+correlation*, 1 = perfect), (ii) whether a different linkage rule
 (complete linkage, which merges groups by their *largest* distance) gives
 the same groups, (iii) whether the groups persist from one decade to the
 next, and (iv) whether the 2010s groups change when only the top 50 names
@@ -1341,7 +1533,7 @@ Markdown(shown.to_markdown(disable_numparse=True))
 the number of groups (@tbl-hclust): state naming profiles form a
 **continuum with moderate regional structure**, not sharply separated
 blocks. Since no number of groups stands out, we use three, which keeps
-groups of meaningful size in almost every decade and can be compared over
+groups of meaningful size in almost every decade and allows comparison over
 time. The trees preserve the distances fairly well (cophenetic correlation
 `{python} f"{checks['cophenetic'].min():.2f}"`–`{python} f"{checks['cophenetic'].max():.2f}"`),
 but the linkage rule matters: complete linkage gives the same three groups
@@ -1354,7 +1546,7 @@ regional structure.
 
 ```{python}
 #| label: fig-dendrogram
-#| fig-cap: "Average-linkage dendrogram of state naming profiles in the 2010s, including DC and Hawaii to show that they join last (Jensen–Shannon distance on the top 100 girls' and boys' names). Leaf colours show the three groups of @fig-state-clusters; DC and Hawaii in grey."
+#| fig-cap: "Average-linkage dendrogram of state naming profiles in the 2010s, including DC and Hawaii to show that they join last (Jensen–Shannon distance on the top 100 girls' and boys' names). Leaf colours show the three groups of @fig-state-clusters; DC and Hawaii are shown in grey."
 REGION_COLORS = {
     "South": "#c0602b", "Northeast": "#2f5f8a", "Southwest": "#d9a33f",
     "Midwest & West": "#6a9a4a", "Northeast + Southwest": "#5b7fbf",
@@ -1427,7 +1619,7 @@ south_alone = [d for d in DECADES if described[d][core_south[0]] == "South"]
   1940s the Northeast is grouped with the Midwest and West, and Arizona, New Mexico
   and Texas with the South. In the 2010s the Northeast and the Southwest
   form one group, together with Florida and Virginia.
-- **In the 2010s the main division is between this Northeast–Sun Belt
+- **In the 2010s the main division is between this Northeast–Southwest
   group and the rest.** In the 2010s dendrogram (@fig-dendrogram), DC is
   the last area to join the tree and Hawaii joins only at a high distance;
   among the 49 states, the
@@ -1447,8 +1639,14 @@ for a century while other regions changed partners. Regional history,
 migration and the composition of each state's population are likely
 explanations, but our data cannot test them.
 
+**Assumptions.** Unlike k-means, hierarchical clustering makes no
+assumption about the shape or size of the groups and works directly on the
+distances. Its main risk is that the tree distorts these distances or
+depends on the linkage rule, which is why we report the cophenetic
+correlation and the comparison with complete linkage (@tbl-hclust).
+
 **Limitations.** The regional structure is moderate (low silhouette
-scores), the number of groups is a judgement, and some decades depend on
+scores), the number of groups is a judgement call, and some decades depend on
 the linkage rule. The distances still depend somewhat on state size, and
 the clusters describe published names only.
 
@@ -1468,8 +1666,8 @@ recognisable **female-share trajectories** over time.
   probability of an imbalance at least as large as the one observed.
 - **Sensitivity.** We repeat the classification with three minimum sizes
   (500, 1,000 or 2,000 babies in each period) and three definitions of a
-  large shift (from below 20% to above 80% female, 30%→70% as in the main
-  analysis, or 40%→60%).
+  large shift (from below 20% to above 80% female, 30% → 70% as in the main
+  analysis, or 40% → 60%).
 - **Trajectory clustering.** For every name with at least 500 babies in
   each decade from the 1950s to the 2010s, we compute its female share in
   each of these seven decades, and cluster these seven-number trajectories
@@ -1540,7 +1738,7 @@ path_table = pd.DataFrame({
 
 ```{python}
 #| label: tbl-rq3-sensitivity
-#| tbl-cap: "Sensitivity of the name–sex shift counts to the minimum number of babies and to the definition of a large shift (female share below the first value in the first period and above the second value in 2016–2025, or the reverse). The main analysis is 1,000 babies and 30% → 70%. p-value: two-sided binomial test of equal probability in both directions."
+#| tbl-cap: "Sensitivity of the name–sex shift counts to the minimum number of babies and to the definition of a large shift (female share below the first value in the first period and above the second value in 2016–2025, or the reverse). The main analysis uses 1,000 babies and 30% → 70%. p-value: two-sided binomial test of equal probability in both directions."
 shown = grid.copy()
 shown["p-value"] = shown["p-value"].map(lambda p: "<0.001" if p < 0.001 else f"{p:.3f}")
 Markdown(shown.to_markdown(index=False))
@@ -1558,7 +1756,7 @@ all of them (p ≤ `{python} f"{grid['p-value'].max():.3f}"`).
 
 ```{python}
 #| label: tbl-rq3-paths
-#| tbl-cap: "Four female-share trajectories, 1950s–2010s (k-means, k = 4) for names with at least 500 babies in every decade. Female shares are cluster averages; examples are the most common names in each cluster."
+#| tbl-cap: "Four female-share trajectories, 1950s–2010s (k-means, k = 4), for names with at least 500 babies in every decade. Female shares are cluster averages; examples are the most common names in each cluster."
 shown = path_table.reset_index(names="Trajectory")
 for col in ["Female share 1950s", "Female share 2010s"]:
     shown[col] = shown[col].map("{:.0%}".format)
@@ -1589,8 +1787,13 @@ support: complete switches are asymmetric, as Lieberson et al. (2000)
 argued, while moderate movement happens in both directions and many
 mixed names persist, as Seguin et al. (2021) found.
 
-**Limitations.** The test treats the names as independent, although
-similar names (*Jessie* and *Jesse*) may shift together. The trajectory
+**Limitations.** The binomial test assumes that names shift independently,
+although similar names (*Jessie* and *Jesse*) may shift together; with
+fewer independent cases the p-value would be larger, but even halving the
+number of shifts would leave a clear imbalance. In the trajectory
+clustering the groups are very unequal in size, which k-means handles
+poorly: the two small groups should be read as a summary of the names
+that move, not as precisely defined types. The trajectory
 clustering only covers names in use in every decade since the 1950s, so
 it leaves out newer names.
 
@@ -1604,12 +1807,15 @@ and recorded sex, using more than a century of Social Security data.
 **Time (RQ1).** Naming has become far more diverse: the ten most common
 names now account for about one baby in ten, against 28% of girls and 36%
 of boys in 1950. Popular names follow a small number of recognisable life
-cycles. k-means clustering separates *classics*, *fads* and names that
-*rise and fade slowly*, and the share of classics among popular names fell
+cycles: k-means clustering separates *classics*, *fads* and names that
+*rise quickly and fade slowly*, and the share of classics among popular names fell
 from `{python} f"{shape_by_era.iloc[0]['Classic']:.0%}"` (peaks in
 1900–24) to `{python} f"{shape_by_era.iloc[-1]['Classic']:.0%}"`
 (1975–2005), while fads became much more common; this holds for every
-selection of names we tried. Spelling also carries information about
+selection of names we tried. Together with the falling concentration, this
+fits the shift towards less common names described by Twenge et al. (2010)
+and the finding of Berger and Le Mens (2009) that quickly adopted names
+are quickly abandoned. Spelling also carries information about
 period: ridge regression on character n-grams predicts when an unseen name
 was popular with a mean error of `{python} f"{ridge_mae:.0f}"` years,
 against `{python} f"{scores['MAE (years)'].iloc[1]:.0f}"` years when using
@@ -1623,7 +1829,10 @@ erased geography, however. Each state still has names that are several
 times more common there than elsewhere, and hierarchical clustering finds
 a moderate regional structure: the core South has stayed together for a
 century, while the Northeast and the Southwest changed partners and, in
-the 2010s, form one group set apart from the rest of the country.
+the 2010s, formed one group set apart from the rest of the country. This is
+consistent with the shift from a north–south to a coast–centre division
+reported by Barucca et al. (2015), with the South as the most persistent
+region in our data.
 
 **Sex (RQ3).** Most common names keep a stable association with one sex:
 `{python} f"{stable.mean():.0%}"` of the eligible names stay predominantly
@@ -1632,14 +1841,14 @@ switches go almost always from boys to girls (`{python} len(m2f)` against
 `{python} len(f2m)`, p < 0.001, under every threshold tested), in line
 with Lieberson et al. (2000). Yet names drift towards boys about as often
 as towards girls, starting from mixed use, and gender-mixed names now
-account for a record share of babies, in line with the persistence of
-shared names described by Seguin et al. (2021): both views hold, for
+account for a record share of babies, consistent with the persistence of
+gender-mixed names described by Seguin et al. (2021): both views hold, for
 different groups of names.
 
 ## What this means for using names as data
 
 Names are often used to guess a person's sex or age in surveys and
-customer databases. Our results support this only with care. A name's
+customer databases. Our results suggest doing so only with care. A name's
 spelling indicates its period with an error of more than a decade, and
 recent names have shorter life cycles, so age guesses based on names are
 rough and becoming less precise. Sex guesses remain reliable for most
@@ -1663,24 +1872,27 @@ prediction of sex shifts with a larger set of names or a longer time span.
 
 # References {.unnumbered}
 
-- Lieberson, S., Dumais, S., & Baumann, S. (2000).
-  [The instability of androgynous names: The symbolic maintenance of gender boundaries](https://doi.org/10.1086/210431).
-  *American Journal of Sociology, 105*(5), 1249–1287.
-- Seguin, C., Julien, C., & Zhang, Y. (2021).
-  [The stability of androgynous names: Dynamics of gendered naming practices in the United States 1880–2016](https://doi.org/10.1016/j.poetic.2020.101501).
-  *Poetics, 85*, 101501.
-- US Social Security Administration.
-  [Beyond the Top 1000 Names](https://www.ssa.gov/oact/babynames/limits.html).
-  Accessed 16 November 2026.
-- US Social Security Administration.
-  [Background information for popular names](https://www.ssa.gov/oact/babynames/background.html).
-  Accessed 16 November 2026.
+- Barucca, P., Rocchi, J., Marinari, E., Parisi, G., & Ricci-Tersenghi, F. (2015).
+  [Cross-correlations of American baby names](https://doi.org/10.1073/pnas.1507143112).
+  *Proceedings of the National Academy of Sciences, 112*(26), 7943–7947.
+- Berger, J., & Le Mens, G. (2009).
+  [How adoption speed affects the abandonment of cultural tastes](https://doi.org/10.1073/pnas.0812647106).
+  *Proceedings of the National Academy of Sciences, 106*(20), 8146–8150.
+- Freudiger, E. (n.d.).
+  [Course project template](https://github.com/Elwin-Freudiger/project-template).
+  Accessed 11 November 2026.
+- Hahn, M. W., & Bentley, R. A. (2003).
+  [Drift as a mechanism for cultural change: An example from baby names](https://doi.org/10.1098/rsbl.2003.0045).
+  *Proceedings of the Royal Society B, 270*(Suppl. 1), S120–S123.
 - Hoerl, A. E., & Kennard, R. W. (1970).
   [Ridge regression: Biased estimation for nonorthogonal problems](https://doi.org/10.1080/00401706.1970.10488634).
   *Technometrics, 12*(1), 55–67.
 - Hubert, L., & Arabie, P. (1985).
   [Comparing partitions](https://doi.org/10.1007/BF01908075).
   *Journal of Classification, 2*, 193–218. (Adjusted Rand index.)
+- Lieberson, S., Dumais, S., & Baumann, S. (2000).
+  [The instability of androgynous names: The symbolic maintenance of gender boundaries](https://doi.org/10.1086/210431).
+  *American Journal of Sociology, 105*(5), 1249–1287.
 - Lin, J. (1991).
   [Divergence measures based on the Shannon entropy](https://doi.org/10.1109/18.61115).
   *IEEE Transactions on Information Theory, 37*(1), 145–151. (Jensen–Shannon divergence.)
@@ -1693,12 +1905,24 @@ prediction of sex shifts with a larger set of names or a longer time span.
 - Rousseeuw, P. J. (1987).
   [Silhouettes: A graphical aid to the interpretation and validation of cluster analysis](https://doi.org/10.1016/0377-0427(87)90125-7).
   *Journal of Computational and Applied Mathematics, 20*, 53–65.
+- Seguin, C., Julien, C., & Zhang, Y. (2021).
+  [The stability of androgynous names: Dynamics of gendered naming practices in the United States 1880–2016](https://doi.org/10.1016/j.poetic.2020.101501).
+  *Poetics, 85*, 101501.
+- Twenge, J. M., Abebe, E. M., & Campbell, W. K. (2010). Fitting in or
+  standing out: Trends in American parents' choices for children's names,
+  1880–2007. *Social Psychological and Personality Science, 1*(1), 19–25.
+- Tzioumis, K. (2018).
+  [Demographic aspects of first names](https://doi.org/10.1038/sdata.2018.25).
+  *Scientific Data, 5*, 180025.
+- US Social Security Administration.
+  [Background information for popular names](https://www.ssa.gov/oact/babynames/background.html).
+  Accessed 16 November 2026.
+- US Social Security Administration.
+  [Beyond the top 1000 names](https://www.ssa.gov/oact/babynames/limits.html).
+  Accessed 16 November 2026.
 - Virtanen, P., et al. (2020).
   [SciPy 1.0: Fundamental algorithms for scientific computing in Python](https://doi.org/10.1038/s41592-019-0686-2).
   *Nature Methods, 17*, 261–272. (Hierarchical clustering, statistical tests.)
-- Elwin Freudiger.
-  [Course project template](https://github.com/Elwin-Freudiger/project-template).
-  Accessed 11 November 2026.
 
 ```{python}
 #| label: abstract-check
@@ -1737,7 +1961,9 @@ This PDF hides the code. The full code is in the Quarto source
 version of this report, `final_AJ.html`.
 :::
 
-To reproduce the report:
+The analysis uses scikit-learn (Pedregosa et al., 2011) and SciPy
+(Virtanen et al., 2020), and the report follows the course project
+template (Freudiger, n.d.). To reproduce the report:
 
 1. Download the SSA files into `data/raw/` as described in the
    [repository README](https://github.com/TheEternalFool/group_project_dsfm).
