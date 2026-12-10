@@ -22,7 +22,7 @@ The unique keys are `(year, sex, name)` nationally and
 
 ## Prepared fields
 
-The [preparation notebook](../notebooks/01_state_preparation.ipynb) retains all
+The [preparation notebook](../../notebooks/01_state_preparation.ipynb) retains all
 source rows and values and adds four fields. National groups are `sex–year`;
 state groups are `state–sex–year`.
 
@@ -38,7 +38,7 @@ fields serve the analysis; they are not independent source information.
 
 ## Analysis measures
 
-The [EDA notebook](../notebooks/02_state_eda.ipynb) uses both prepared tables.
+The [EDA notebook](../../notebooks/02_state_eda.ipynb) uses both prepared tables.
 
 | Measure | Definition |
 |---|---|

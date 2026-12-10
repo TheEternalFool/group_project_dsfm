@@ -25,3 +25,5 @@ Thumbs.db
 # Generated report sites and rendering caches
 /reports/_site/
 /reports/.quarto/
+/reports/*/.quarto/
+/reports/*/*_files/

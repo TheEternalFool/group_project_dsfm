@@ -13,10 +13,11 @@ and changes in name–sex associations.
 
 ## Report and reference documents
 
-- **Project update:** [HTML](reports/update_AJ.html) · [PDF](reports/update_AJ.pdf) · [Quarto source](reports/update_AJ.qmd)
-- [Data dictionary](docs/data_dictionary.md): fields, preparation rules and limitations.
-- [Course requirements](docs/course_requirements.md): deadlines, submission formats and marking rubric.
-- [Project proposal](docs/project_proposal.pdf).
+- **Final report:** [HTML](reports/final_AJ/final_AJ.html) · [PDF](reports/final_AJ/final_AJ.pdf) · [Quarto source](reports/final_AJ/final_AJ.qmd)
+- **Project update:** [HTML](reports/update_AJ/update_AJ.html) · [PDF](reports/update_AJ/update_AJ.pdf) · [Quarto source](reports/update_AJ/update_AJ.qmd)
+- [Data dictionary](reports/project_proposal/data_dictionary.md): fields, preparation rules and limitations.
+- [Course requirements](reports/project_proposal/course_requirements.md): deadlines, submission formats and marking rubric.
+- [Project proposal](reports/project_proposal/project_proposal.pdf).
 
 ## Data and analysis
 
@@ -25,9 +26,9 @@ and changes in name–sex associations.
 | National | 1880–2025 | 146 | 2,181,032 |
 | State, including DC | 1910–2025 | 51 | 6,696,687 |
 
-The EDA addresses all three research questions: national popularity life
-cycles and spelling, state naming profiles and convergence, and changes in
-name–sex associations. Clustering and predictive models are the next steps.
+The final report answers all three research questions with exploratory
+analysis, k-means clustering of popularity life cycles, ridge regression
+on name spelling and hierarchical clustering of state naming profiles.
 
 Raw and processed data are excluded from Git. Download the
 [SSA national](https://www.ssa.gov/oact/babynames/names.zip) and
@@ -57,21 +58,30 @@ python -m jupyterlab
 On Windows, create the environment with `py -3.12 -m venv .venv` and activate
 it with `.venv\Scripts\Activate.ps1`.
 
-Run these notebooks in order:
+Run these notebooks in order, with `notebooks/` as the working directory for
+each kernel. The notebook paths are relative to that directory.
 
 1. [00_setup.ipynb](notebooks/00_setup.ipynb): display the environment and paths.
 2. [01_state_preparation.ipynb](notebooks/01_state_preparation.ipynb): load, inspect and prepare both datasets.
-3. [02_state_eda.ipynb](notebooks/02_state_eda.ipynb): analyse all three research questions using national and state data; generate the report's seven figures and supporting tables.
+3. [02_state_eda.ipynb](notebooks/02_state_eda.ipynb): exploratory analysis for the **project update**; generates the update's seven figures and supporting tables.
+
+The **final analysis** (EDA, k-means, ridge regression, hierarchical
+clustering and the name–sex tests) is not in a separate notebook: it lives in
+[final_AJ.qmd](reports/final_AJ/final_AJ.qmd), next to the text it supports,
+so every number in the report is computed by the code beside it.
 
 Prepared CSVs go to `data/processed/`; figures and result tables go to
-`reports/`. With [Quarto](https://quarto.org/) installed, render the report
+`reports/update_AJ/`. With [Quarto](https://quarto.org/) installed, render the report
 from the repository root:
 
 ```bash
-quarto render reports/update_AJ.qmd
+quarto render reports/update_AJ/update_AJ.qmd
 ```
 
-The report narrative and EDA interpretation are maintained in
-`reports/update_AJ.qmd`. Check them against notebook outputs after analysis
-changes. The PDF is exported from the rendered HTML; inspect both formats
-after report changes.
+The final report runs its own analysis code (folded in the HTML, hidden in
+the PDF). After running `01_state_preparation.ipynb`, activate the `.venv`
+and render it; this creates both `final_AJ.html` and `final_AJ.pdf`:
+
+```bash
+quarto render reports/final_AJ/final_AJ.qmd
+```

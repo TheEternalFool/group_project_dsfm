@@ -1,0 +1,2160 @@
+---
+title: "What's in a Name?"
+subtitle: "Time, Place and Recorded Sex in American First Names"
+author:
+  - name: "Komivi Assiamua"
+    affiliations:
+      - id: unil
+        name: "Group AJ · HEC Lausanne"
+  - name: "Selorm Fiadonu"
+    affiliations:
+      - ref: unil
+  - name: "Carles González Saña"
+    affiliations:
+      - ref: unil
+  - name: "Héctor Honrubia Gonzalez"
+    affiliations:
+      - ref: unil
+date: "2026-12-21"
+date-format: "D MMMM YYYY"
+pagetitle: "What's in a Name? | Group AJ Final Report"
+lang: en
+abstract-title: "Abstract"
+abstract: |
+  We study how American first names vary with time, place and recorded sex,
+  using the Social Security Administration's national (1880–2025) and state
+  (1910–2025) baby-name data. Naming has become far more
+  diverse: the ten most common names now cover about one baby in ten,
+  against 28% of girls and 36% of boys in 1950. Applying k-means clustering to the
+  popularity curves of 815 popular name–sex series identifies three life
+  cycles (classics, fads and names that rise quickly and fade slowly) and shows
+  that classics fell from 82% of names peaking in 1900–24 to 20% of those
+  peaking in 1975–2005. A ridge regression on character n-grams predicts
+  when an unseen name was popular with a mean error of 14 years, against
+  21 years using sex and the final letter alone. After correcting for state
+  size, state naming profiles converged by 43% between 1940 and 1985, yet
+  hierarchical clustering still finds a moderate regional structure: the
+  core South has stayed together for a century, while in the 2010s the
+  Northeast and the Southwest form one group. Most common names keep a
+  stable association with one sex, but complete switches run almost exclusively
+  from boys to girls (28 against 2, p < 0.001), and gender-mixed names
+  now account for a record share of babies. These results describe
+  aggregate patterns, not individuals, and suggest that names should be
+  used with care as proxies for age, sex or origin.
+format:
+  html:
+    theme: default
+    css: report.css
+    toc: true
+    toc-title: "Contents"
+    toc-location: right
+    toc-depth: 2
+    number-sections: true
+    number-depth: 2
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show code"
+    code-tools: true
+    code-overflow: wrap
+    anchor-sections: false
+  typst:
+    output-file: final_AJ.pdf
+    toc: true
+    toc-title: "Contents"
+    toc-depth: 2
+    number-sections: true
+    number-depth: 2
+    echo: false
+    papersize: a4
+    margin:
+      x: 2.2cm
+      y: 2.2cm
+    fontsize: 10pt
+    fig-width: 9
+jupyter: python3
+execute:
+  echo: true
+  warning: false
+  error: false
+---
+
+```{python}
+#| label: setup
+#| code-summary: "Setup: libraries, data and plot style"
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from IPython.display import Markdown
+
+# The prepared tables are produced by notebooks/01_state_preparation.ipynb.
+DATA = Path("../../data/processed")
+
+nat = pd.read_csv(
+    DATA / "national_names.csv.gz",
+    dtype={"sex": "category", "name": "string"},
+    keep_default_na=False,  # keeps names such as "Na" or "Null" as text
+)
+st = pd.read_csv(
+    DATA / "state_names.csv.gz",
+    dtype={"state": "category", "sex": "category", "name": "string"},
+    keep_default_na=False,
+)
+
+# One consistent, simple style for every figure.
+COLORS = {"F": "#2f5f8a", "M": "#c0602b"}
+SEX_LABEL = {"F": "Female records", "M": "Male records"}
+plt.rcParams.update({
+    "figure.figsize": (9, 4.5), "figure.dpi": 110, "font.size": 10,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": "#e6e6e6", "axes.axisbelow": True,
+    "legend.frameon": False,
+})
+
+def as_percent(ax, axis="y"):
+    """Show proportions on an axis as percentages."""
+    target = ax.yaxis if axis == "y" else ax.xaxis
+    target.set_major_formatter(PercentFormatter(1, decimals=0))
+```
+
+# Introduction
+
+## Motivation
+
+A first name is one of the few personal details recorded almost everywhere:
+in birth registers, customer databases, surveys and job applications. This
+makes names attractive as data. Researchers and companies use them to
+estimate a person's sex, age or background when these are not recorded,
+for example with lists that link first names to demographic groups
+(Tzioumis, 2018). Such estimates are only as good as the stability of the
+link between a name and the characteristic it is used for. If the
+popularity of names rises and falls quickly, if the same name means
+different things in different states, or if a name moves from boys to
+girls, names become weaker signals.
+
+Names are also a rare window on cultural change. Parents choose them freely,
+without price or supply constraints, and the US Social Security
+Administration has recorded them for every year since 1880. Changes in
+naming therefore show how tastes spread through time and space with an
+unusual level of detail.
+
+## Goals and research questions
+
+We study how naming preferences change across generations and places, and
+assess the limits of using a name as a demographic proxy. Three questions
+organise the analysis.
+
+1. Do names follow identifiable popularity life cycles, and does spelling
+   help explain when they were popular?
+2. Do states have distinctive naming profiles, and have those profiles
+   become more similar over time?
+3. How stable are name–sex associations?
+
+These questions concern aggregate associations. A name cannot establish an
+individual's sex or gender, and the data do not show why parents chose it.
+
+## Related work
+
+**Time.** Twenge, Abebe and Campbell (2010) show that American parents
+have increasingly chosen less common names, especially in recent decades, which they link to a growing value placed on
+uniqueness. [Hahn and Bentley (2003)](https://doi.org/10.1098/rsbl.2003.0045)
+show that the distribution of name frequencies can be reproduced by a
+simple model in which parents copy names at random from the previous
+generation, so some names become popular for no particular reason.
+[Berger and Le Mens (2009)](https://doi.org/10.1073/pnas.0812647106) find,
+in US and French data, that names that rise quickly also fall quickly,
+because parents avoid names they perceive as fads. Our first question
+builds on these studies: we measure concentration over time, classify the
+shapes of popularity curves, and ask whether the share of short-lived
+names has grown.
+
+**Place.** [Barucca et al. (2015)](https://doi.org/10.1073/pnas.1507143112)
+correlate the name distributions of US states from 1910 onwards and find
+that, for most of the twentieth century, the main division was between
+northern and southern states, while it has recently become one between the
+coasts and the centre of the country. Our second question measures how far
+states have converged towards a national pattern and whether regional
+groups remain.
+
+**Sex.** [Lieberson, Dumais and Baumann (2000)](https://doi.org/10.1086/210431)
+emphasise asymmetric changes in androgynous names, particularly declining
+male use as female use increases.
+[Seguin, Julien and Zhang (2021)](https://doi.org/10.1016/j.poetic.2020.101501)
+highlight the persistence of many androgynous names and the role of changing
+spelling preferences. Our threshold-based comparison of historically common
+names addresses related patterns; it is not a direct replication of either
+study.
+
+## Refinements since the proposal
+
+The first two research questions are those of the proposal. The third is
+narrower: the proposal also asked whether sex shifts can be *anticipated*
+from the letters of a name, which we no longer attempt (see below). The
+methods have been refined in four ways, each to make the analysis simpler
+to interpret or more robust to the limits of the data.
+
+- **Characteristic state names.** The proposal planned TF-IDF on
+  state–decade "documents". We use a simpler ratio: a name's share in a
+  state divided by its share in the rest of the country. It identifies the
+  same kind of names, and a value of 4 reads directly as "four times as
+  common here".
+- **Regions found from the data.** Instead of merging the Census Bureau's
+  regions, we let hierarchical clustering group states by their naming
+  profiles. This tests whether naming regions exist rather than assuming
+  them; Census-style regions are used only to name the groups found.
+- **No classifier for sex shifts.** Among names that were common both
+  historically and recently, only about 30 make a large shift, and all but
+  two in the same direction: too few to train and evaluate a classifier
+  honestly. We keep the female-share trajectory clustering planned in the
+  proposal and, instead of a classifier, add a statistical test and a sensitivity analysis
+  (Section 4.4).
+- **Suppressed counts.** SSA does not publish counts below five. For the
+  project update we carried bounds of 0–4 for every missing count. This
+  left the main results unchanged (for example, the same 1,875 eligible
+  names and the same 28 male-to-female and 2 female-to-male shifts in Section 3.4), so the final analysis
+  treats a missing record as zero, states this limitation where it matters,
+  and compares state profiles on short lists of common names that are
+  published even in small states. As promised in the proposal, the key
+  thresholds are varied in robustness checks (Sections 3.3, 4.1, 4.3 and
+  4.4).
+
+# Data
+
+## Sources and observation unit
+
+```{python}
+#| label: data-facts
+n_nat, n_st = len(nat), len(st)
+nat_years = (int(nat["year"].min()), int(nat["year"].max()))
+st_years = (int(st["year"].min()), int(st["year"].max()))
+n_states = st["state"].nunique()
+n_nat_files = nat["year"].nunique()
+```
+
+The data come from the US Social Security Administration (SSA)
+[national](https://www.ssa.gov/oact/babynames/names.zip) and
+[state](https://www.ssa.gov/oact/babynames/state/namesbystate.zip) baby-name
+files. The national data are `{python} n_nat_files` yearly files covering
+`{python} nat_years[0]`–`{python} nat_years[1]`; the state data are
+`{python} n_states` files (50 states and DC) covering
+`{python} st_years[0]`–`{python} st_years[1]`.
+
+**One row is one name, for one recorded sex, in one birth year** (and, in
+the state data, one state), with the number of babies given that name. Rows
+are therefore aggregate counts, not individual people. National and state
+rows describe overlapping populations, so the two tables are never added
+together.
+
+SSA builds these statistics from Social Security card applications.
+Coverage is incomplete before 1937, spellings are kept exactly as recorded
+(so *Aiden* and *Aidan* are different names) and, for privacy, a name is only
+published when it has **at least five** babies in that year (and state).
+These data are therefore not a complete birth census; see the
+[SSA background notes](https://www.ssa.gov/oact/babynames/background.html).
+
+## Variables
+
+The source files contain five variables:
+
+| Variable | Meaning | Type |
+|---|---|---|
+| `name` | First name, spelled exactly as published | Text |
+| `sex` | Sex recorded on the application: `F` or `M` | Categorical |
+| `year` | Birth year (national files: taken from the file name) | Integer, time |
+| `count` | Number of babies with that name, sex and year (always ≥ 5) | Integer |
+| `state` | State of birth, including DC (state files only) | Categorical |
+
+The preparation step adds four derived variables. A *group* means all rows
+for the same sex and year (national) or the same state, sex and year (state).
+
+| Derived variable | How it is computed | Why we need it |
+|---|---|---|
+| `decade` | Birth year rounded down, e.g. 1987 → 1980 | Compare historical periods |
+| `name_length` | Number of letters in the name | Kept for reference (spelling is analysed with letter patterns instead) |
+| `published_share` | `count` ÷ total `count` of the group | Compare popularity between years and states of different sizes |
+| `rank` | 1 = most frequent name in the group | Identify the top-ten names |
+
+The analysis is built on the measures below, computed from these
+variables. Throughout the report, "girls" and "boys" refer to the sex
+recorded on the application (`F` and `M`).
+
+| Measure | Definition | Used in |
+|---|---|---|
+| Top-ten share | Babies given one of the ten most frequent names (`rank` ≤ 10) ÷ all babies of the group | @fig-concentration |
+| Share relative to peak | A name's `published_share` in a year ÷ its highest `published_share` in any year | @fig-life-cycles, Section 4.1 |
+| Years near peak | Number of years in which the share relative to peak is at least 50% | @fig-life-cycles, Section 4.1 |
+| Ending share | Babies whose name ends in a given letter ÷ all babies of that sex and year | @fig-endings |
+| Average birth year | Average of the birth years of all babies given a name, each year weighted by its `count` | Section 4.2 |
+| Jensen–Shannon distance (JSD) | Difference between two name distributions, from 0 (identical) to 1 (no names in common) | @fig-divergence, Section 4.3 |
+| Over-representation ratio | A name's share of a state's babies ÷ its share of babies in all other states | @fig-map |
+| Female share | Girls ÷ (girls + boys) with a given name in a period | @fig-switch, Section 4.4 |
+
+The source data have five variables, fewer than the eight to twelve
+suggested in the course guidelines. The derived variables and measures above
+give the analysis numerical, categorical, time and text variables, but
+they add no independent information: the depth of the data comes from their
+size (over 8.8 million rows) and their long time span.
+
+## Preprocessing
+
+```{python}
+#| label: tbl-quality
+#| tbl-cap: "Data-quality checks: number of rows with each problem in the national and state data."
+placeholders = {"baby", "babyboy", "babygirl", "unknown", "unnamed", "infant"}
+quality = pd.DataFrame({
+    "National": [
+        nat.isna().sum().sum(),
+        nat.duplicated(["year", "sex", "name"]).sum(),
+        nat["name"].str.lower().isin(placeholders).sum(),
+        (~nat["sex"].isin(["F", "M"])).sum(),
+        (~nat["year"].between(1880, 2025)).sum(),
+        (nat["count"] < 5).sum(),
+    ],
+    "State": [
+        st.isna().sum().sum(),
+        st.duplicated(["state", "year", "sex", "name"]).sum(),
+        st["name"].str.lower().isin(placeholders).sum(),
+        (~st["sex"].isin(["F", "M"])).sum(),
+        (~st["year"].between(1910, 2025)).sum(),
+        (st["count"] < 5).sum(),
+    ],
+}, index=["Missing values", "Duplicate rows", "Placeholder names (e.g. 'Baby')",
+          "Invalid sex codes", "Years out of range", "Counts below 5"])
+n_nat_groups = nat.groupby(["sex", "year"], observed=True).ngroups
+n_st_groups = st.groupby(["state", "sex", "year"], observed=True).ngroups
+Markdown(quality.to_markdown())
+```
+
+Both datasets go through the same four steps in
+`notebooks/01_state_preparation.ipynb` (the code is reproduced in the
+appendix):
+
+1. **Load** every file with fixed column types, keeping names exactly as
+   written.
+2. **Check quality**: missing values, duplicate rows, invalid sex codes,
+   years out of range, counts below five and placeholder names
+   (@tbl-quality).
+3. **Derive** `decade`, `name_length`, `published_share` and `rank`.
+4. **Save** the prepared national and state tables.
+
+All `{python} f"{n_nat:,}"` national rows and `{python} f"{n_st:,}"` state
+rows are kept: there are no missing values or duplicates, and nothing is
+removed or imputed. The data contain `{python} f"{n_nat_groups:,}"` national
+sex–year groups and `{python} f"{n_st_groups:,}"` state–sex–year groups.
+Placeholder names such as *Baby* or *Unknown* are kept, because the label
+alone does not prove a recording error; they are excluded only when ranking
+the most distinctive names of each state.
+
+## Challenges and how we handle them
+
+- **Unpublished counts.** A name with fewer than five babies is simply
+  absent. We treat an absent record as zero. This slightly understates
+  rare names, and for that reason state totals do not add up to the
+  national total.
+- **Shares are of published counts.** Every share uses the published total
+  of the same group as its denominator, not all births.
+- **Early coverage.** Before 1937 fewer births are covered by the data, so we read
+  early-period results with care and shade that period in the figures.
+- **Skewed counts and outliers.** Counts are extremely uneven: a handful of
+  names reach tens of thousands of babies a year while most names have
+  only a few. We therefore compare *shares* and use medians and interquartile
+  ranges rather than means. Small states behave like outliers in some
+  measures because chance plays a larger role, which we correct for in
+  @fig-divergence; DC and Hawaii are outliers in naming profiles and are
+  analysed separately in Section 4.3.
+
+# Exploratory data analysis
+
+## Summary statistics and naming concentration
+
+```{python}
+#| label: concentration
+# Top-ten share: for each state, sex and year, the babies given one of the
+# ten most frequent names, divided by all published babies in that group.
+group = ["state", "sex", "year"]
+total = st.groupby(group, observed=True)["count"].sum()
+top10 = st[st["rank"] <= 10].groupby(group, observed=True)["count"].sum()
+top10_share = (top10 / total).rename("top10_share").reset_index()
+
+# Summarise the 51 states/DC for each year and sex: median and middle 50%.
+concentration = (
+    top10_share.groupby(["year", "sex"], observed=True)["top10_share"]
+    .quantile([0.25, 0.5, 0.75])
+    .unstack()
+    .rename(columns={0.25: "q25", 0.5: "median", 0.75: "q75"})
+)
+med = concentration["median"].unstack("sex")
+```
+
+```{python}
+#| label: tbl-summary
+#| tbl-cap: "Summary statistics for three benchmark years (state data). Babies and distinct names pool all states; the top-ten share is the median across the 51 states/DC."
+summary = (
+    st[st["year"].isin([1950, 1980, 2025])]
+    .groupby(["year", "sex"], observed=True)
+    .agg(babies=("count", "sum"), distinct_names=("name", "nunique"))
+    .join(concentration["median"].rename("top10_share"))
+    .reset_index()
+)
+summary["sex"] = summary["sex"].astype(str)
+summary["babies"] = summary["babies"].map("{:,}".format)
+summary["distinct_names"] = summary["distinct_names"].map("{:,}".format)
+summary["top10_share"] = summary["top10_share"].map("{:.1%}".format)
+summary.columns = ["Year", "Sex", "Published babies", "Distinct names",
+                   "Median top-ten share"]
+Markdown(summary.to_markdown(index=False, colalign=("left", "left", "right", "right", "right")))
+```
+
+**How @fig-concentration is built.** For every state, sex and year we take
+the ten most frequent names (`rank` ≤ 10) and divide their babies by all
+published babies in that state, sex and year. This *top-ten share* measures
+how concentrated naming is: 30% means three babies in ten received one of
+the ten most common names. Each line is the median of the 51 states/DC,
+and the band shows the middle 50% of states, so large and small states
+count equally.
+
+```{python}
+#| label: fig-concentration
+#| fig-cap: "Top-ten share of published state counts: median across the 51 states/DC (line) and middle 50% of states (band), 1910–2025. The shaded period before 1937 has less complete coverage."
+fig, ax = plt.subplots()
+for sex in ["F", "M"]:
+    s = concentration.xs(sex, level="sex")
+    ax.fill_between(s.index, s["q25"], s["q75"], color=COLORS[sex], alpha=0.15, lw=0)
+    ax.plot(s.index, s["median"], color=COLORS[sex], lw=2, label=SEX_LABEL[sex])
+ax.axvspan(1910, 1937, color="#eeeeee", zorder=0)
+ax.set(xlabel="Birth year", ylabel="Top-ten share of babies", xlim=(1910, 2025), ylim=(0, None))
+as_percent(ax)
+ax.legend(loc="upper right")
+plt.show()
+```
+
+The ten leading names account for a much smaller share of babies today
+than in 1950: in the median state, `{python} f"{med.loc[2025, 'F']:.1%}"`
+versus `{python} f"{med.loc[1950, 'F']:.1%}"` for girls and
+`{python} f"{med.loc[2025, 'M']:.1%}"` versus
+`{python} f"{med.loc[1950, 'M']:.1%}"` for boys. Naming has become far
+more diverse, and the gap between girls and boys has almost disappeared.
+This does not yet tell us whether states prefer the *same* names, or
+whether names change their sex association; the next sections address those
+questions.
+
+## RQ1: popularity life cycles and spelling
+
+```{python}
+#| label: life-cycles
+# 1. Find each name–sex series' peak: the year with its highest national share.
+peak_rows = nat.groupby(["name", "sex"], observed=True)["published_share"].idxmax()
+peaks = nat.loc[peak_rows, ["name", "sex", "year", "published_share"]]
+peaks.columns = ["name", "sex", "peak_year", "peak_share"]
+
+# 2. Keep names that were genuinely popular (peak share of at least 0.1%)
+#    and that peaked between 1900 and 2005, so we observe years around the peak.
+peaks = peaks[(peaks["peak_share"] >= 0.001) & peaks["peak_year"].between(1900, 2005)]
+
+# 3. One row per name–sex series, one column per year (missing year = 0),
+#    divided by the series' own peak so every curve peaks at 1 (= 100%).
+selected = nat.merge(peaks[["name", "sex"]], on=["name", "sex"])
+share = (selected.pivot_table(index=["name", "sex"], columns="year",
+                              values="published_share", observed=True)
+         .reindex(columns=range(1880, 2026)).fillna(0))
+relative = share.div(share.max(axis=1), axis=0)
+
+# 4. Years near the peak: number of years at or above half of the peak share.
+series = peaks.set_index(["name", "sex"]).loc[relative.index]
+series["years_near_peak"] = (relative >= 0.5).sum(axis=1)
+series["peak_decade"] = series["peak_year"] // 10 * 10
+by_decade = series.groupby("peak_decade")["years_near_peak"].quantile([.25, .5, .75]).unstack()
+
+# 5. Average curve: align every series on its peak year (offset 0) and take
+#    the median relative share at each offset, by period of the peak.
+eras = pd.cut(series["peak_year"], [1899, 1924, 1949, 1974, 2005],
+              labels=["1900–24", "1925–49", "1950–74", "1975–2005"])
+aligned = relative.stack().rename("relative").reset_index()
+aligned = aligned.join(series[["peak_year"]], on=["name", "sex"])
+aligned["offset"] = aligned["year"] - aligned["peak_year"]
+aligned["era"] = aligned.set_index(["name", "sex"]).index.map(eras)
+curves = (aligned[aligned["offset"].between(-20, 20)]
+          .groupby(["era", "offset"], observed=True)["relative"].median().unstack("era"))
+```
+
+**How @fig-life-cycles is built.** We keep the `{python} f"{len(series):,}"`
+national name–sex series whose highest yearly `published_share` reaches at
+least 0.1% and occurs between 1900 and 2005. Each series is divided by its
+own peak share, so every curve tops out at 100%; a year missing from the
+data counts as zero. Panel A lines up all series on their peak year and
+plots the median curve for four peak periods. Panel B counts, for each
+series, the years in which its share was at least half its peak (*years
+near peak*), and shows the median and middle 50% by decade of the peak.
+
+```{python}
+#| label: fig-life-cycles
+#| fig-cap: "Life cycles of popular names. A: median share relative to the peak, 20 years either side of the peak, by peak period. B: years at or above half of the peak share, by decade of the peak (median and middle 50%)."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.3), gridspec_kw={"width_ratios": [1.3, 1]})
+blues = ["#a6bed5", "#7597b9", "#496f97", "#1f3f63"]
+for era, color in zip(curves.columns, blues):
+    a.plot(curves.index, curves[era], color=color, lw=2, label=era)
+a.axhline(0.5, color="#999999", lw=0.8, ls="--")
+a.set(title="A. Median curve around the peak", xlabel="Years from peak",
+      ylabel="Share relative to peak", ylim=(0, 1.05))
+as_percent(a)
+a.legend(title="Peak years")
+
+b.bar(by_decade.index, by_decade[0.5], width=7, color="#55799f")
+b.errorbar(by_decade.index, by_decade[0.5],
+           yerr=[by_decade[0.5] - by_decade[0.25], by_decade[0.75] - by_decade[0.5]],
+           fmt="none", ecolor="#888888")
+b.set(title="B. Years near the peak", xlabel="Decade of peak",
+      ylabel="Years at ≥ half of peak share")
+fig.tight_layout()
+plt.show()
+```
+
+**Names that became popular more recently stay popular for less time.** The
+median number of years near the peak is
+`{python} f"{by_decade.loc[1900, 0.5]:g}"` for names that peaked in the
+1900s and `{python} f"{by_decade.loc[1910, 0.5]:g}"` for the 1910s, but
+between `{python} f"{by_decade.loc[1950:, 0.5].min():g}"` and
+`{python} f"{by_decade.loc[1950:, 0.5].max():g}"` for names that peaked
+from the 1950s onwards. Panel A shows the same pattern: recent curves rise
+and fall more steeply. Two cautions apply. The data start in 1880 and end
+in 2025, so very early or very recent names may have been popular outside
+the window; and the count includes all qualifying years, not one unbroken
+spell.
+
+```{python}
+#| label: endings
+# Share of babies whose name ends in a given letter, by sex and year.
+nat["ending"] = nat["name"].str[-1].str.lower()
+endings = (nat.groupby(["sex", "year", "ending"], observed=True)["count"].sum()
+           / nat.groupby(["sex", "year"], observed=True)["count"].sum())
+endings = endings.rename("share").reset_index()
+
+def decade_share(sex, letter, decade):
+    """Share of babies of a sex, born in a decade, whose name ends in letter."""
+    rows = nat[(nat["sex"] == sex) & nat["year"].between(decade, decade + 9)]
+    return rows.loc[rows["ending"] == letter, "count"].sum() / rows["count"].sum()
+```
+
+**How @fig-endings is built.** We take the last letter of each name. For
+every sex and year, we add up the babies whose name ends in that letter
+and divide by all babies of that sex and year. Four letters with large
+changes are shown for each sex.
+
+```{python}
+#| label: fig-endings
+#| fig-cap: "Share of babies whose name ends in selected letters, national data 1880–2025."
+LETTERS = {"F": ["a", "e", "y", "h"], "M": ["n", "d", "s", "y"]}
+LETTER_COLORS = ["#2f5f8a", "#c0602b", "#6a9a4a", "#8a5aa0"]
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+for ax, sex in zip(axes, ["F", "M"]):
+    data = endings[endings["sex"] == sex].pivot(index="year", columns="ending", values="share")
+    for letter, color in zip(LETTERS[sex], LETTER_COLORS):
+        ax.plot(data.index, data[letter], color=color, lw=2, label=f"ends in -{letter}")
+    ax.set(title=SEX_LABEL[sex], xlabel="Birth year", ylim=(0, 0.5))
+    as_percent(ax)
+    ax.legend(loc="upper center", ncol=2, fontsize=8.5)
+axes[0].set_ylabel("Share of babies")
+fig.tight_layout()
+plt.show()
+```
+
+**Spelling fashions change with time.** For boys, names ending in *-n* rise
+from `{python} f"{decade_share('M', 'n', 1940):.0%}"` of babies in the 1940s
+to `{python} f"{decade_share('M', 'n', 2000):.0%}"` in the 2000s, while
+*-d* endings fall from `{python} f"{decade_share('M', 'd', 1940):.0%}"` to
+`{python} f"{decade_share('M', 'd', 2000):.0%}"`. For girls, *-a* endings
+rise from `{python} f"{decade_share('F', 'a', 1940):.0%}"` to
+`{python} f"{decade_share('F', 'a', 2000):.0%}"`. Because spelling is tied
+to period, the letters of a name should carry information about *when* it
+was popular. Section 4.2 tests this with a predictive model.
+
+**What this means for the analysis.** @fig-life-cycles averages many
+curves, so it cannot tell whether every name now fades faster or whether
+the *mix* of names has changed, with more fads and fewer classics. Section
+4.1 answers this by clustering the individual curves. @fig-endings looks
+only at the final letter; Section 4.2 uses whole letter patterns to predict the
+period of a name.
+
+## RQ2: state naming profiles and convergence
+
+```{python}
+#| label: divergence
+from scipy.spatial.distance import jensenshannon
+
+# Every five years and for each sex, compare each state's name distribution
+# with the rest of the US, on the 100 most common names of that year and sex.
+# A short list keeps names that are published (≥ 5 babies) even in small states.
+VOCAB = 100
+N_DRAWS = 20
+rng = np.random.default_rng(2026)
+rows = []
+for (year, sex), group in st[st["year"] % 5 == 0].groupby(["year", "sex"], observed=True):
+    counts = group.pivot_table(index="state", columns="name", values="count",
+                               aggfunc="sum", fill_value=0, observed=True)
+    counts = counts[counts.sum().nlargest(VOCAB).index]
+    for state in counts.index:
+        own = counts.loc[state].to_numpy()
+        rest_of_us = counts.drop(state).sum().to_numpy(dtype=float)
+        observed = jensenshannon(own, rest_of_us, base=2)
+        # Small-sample baseline: the distance we would see if the state's babies
+        # were drawn at random from the rest-of-US distribution (no real difference).
+        draws = rng.multinomial(own.sum(), rest_of_us / rest_of_us.sum(), size=N_DRAWS)
+        baseline = np.mean([jensenshannon(d, rest_of_us, base=2) for d in draws])
+        rows.append({"year": year, "sex": sex, "state": state, "babies": own.sum(),
+                     "observed": observed, "baseline": baseline,
+                     "jsd": observed - baseline})
+divergence = pd.DataFrame(rows)
+div_trend = (divergence.groupby(["year", "sex"], observed=True)["jsd"]
+             .quantile([.25, .5, .75]).unstack())
+div_median = divergence.groupby("year")["jsd"].median()
+raw_median = divergence.groupby("year")["observed"].median()
+
+# Checks: the trend among the 20 largest states, and the link with state size.
+largest = divergence.groupby("state")["babies"].median().nlargest(20).index
+large_median = divergence[divergence["state"].isin(largest)].groupby("year")["observed"].median()
+latest = divergence[divergence["year"] == 2025]
+size_corr_raw = latest["observed"].corr(latest["babies"], method="spearman")
+size_corr_adj = latest["jsd"].corr(latest["babies"], method="spearman")
+```
+
+**How @fig-divergence is built.** Every five years and separately for each
+sex, we take the 100 most common names in the state data. We use a short
+list because a name is only published when a state has at least five babies
+with it: with a long list, small states would show many artificial zeros.
+For each state we compare two distributions over those names: the state's
+own babies and the babies of all other states combined. The comparison uses
+the **Jensen–Shannon distance** (JSD; Lin, 1991), which is 0 when the two
+distributions are identical and 1 when they share no names.
+
+A state with few babies looks different from the rest of the country partly
+by chance, and states had far fewer recorded babies in the early decades.
+To remove this effect, we also compute a **baseline**: the average distance
+obtained when we draw the same number of babies at random from the
+rest-of-US distribution (20 draws). The figure shows the observed distance
+minus this baseline (the *adjusted distance*). A falling line means that
+states name their children more like the rest of the country.
+
+```{python}
+#| label: fig-divergence
+#| fig-cap: "Adjusted Jensen–Shannon distance between each state and the rest of the US (observed distance minus the distance expected by chance for a state of that size), on the 100 most common names, every five years: median across the 51 states/DC (line) and middle 50% (band). The period before 1937 has less complete coverage."
+fig, ax = plt.subplots()
+for sex in ["F", "M"]:
+    s = div_trend.xs(sex, level="sex")
+    ax.fill_between(s.index, s[0.25], s[0.75], color=COLORS[sex], alpha=0.15, lw=0)
+    ax.plot(s.index, s[0.5], color=COLORS[sex], lw=2, marker="o", ms=3, label=SEX_LABEL[sex])
+ax.axvspan(1910, 1937, color="#eeeeee", zorder=0)
+ax.set(xlabel="Birth year", ylabel="Adjusted distance from rest of US",
+       xlim=(1908, 2027), ylim=(0, None))
+ax.legend(loc="upper right")
+plt.show()
+```
+
+**State naming profiles became more similar.** The median adjusted distance
+falls from `{python} f"{div_median.loc[1940]:.2f}"` in 1940, after the
+early coverage gap, to `{python} f"{div_median.loc[1985]:.2f}"` in 1985,
+a decline of
+`{python} f"{1 - div_median.loc[1985] / div_median.loc[1940]:.0%}"`, and
+continues to drift down to `{python} f"{div_median.loc[2025]:.2f}"` in
+2025. States have therefore converged towards a common national pattern,
+mainly in the mid-twentieth century. The conclusion does not depend on the
+adjustment: without it, the median distance falls by
+`{python} f"{1 - raw_median.loc[1985] / raw_median.loc[1940]:.0%}"`
+between 1940 and 1985, and by
+`{python} f"{1 - large_median.loc[1985] / large_median.loc[1940]:.0%}"`
+among the 20 largest states, where chance plays almost no role. The
+adjustment also weakens the link between a state's size and its distance
+(Spearman correlation in 2025:
+`{python} f"{size_corr_raw:.2f}"` before,
+`{python} f"{size_corr_adj:.2f}"` after), although it does not remove it
+completely.
+
+```{python}
+#| label: distinctive
+# For 2016–2025, compare a name's share in a state with its share in all
+# other states combined. A ratio of 4 means "four times as common here".
+recent = st[st["year"].between(2016, 2025) & ~st["name"].str.lower().isin(placeholders)]
+by_name = recent.groupby(["state", "sex", "name"], observed=True)["count"].sum().reset_index()
+by_name["us_count"] = by_name.groupby(["sex", "name"], observed=True)["count"].transform("sum")
+by_name["other_count"] = by_name["us_count"] - by_name["count"]
+state_total = by_name.groupby(["state", "sex"], observed=True)["count"].transform("sum")
+us_total = by_name.groupby("sex", observed=True)["count"].transform("sum")
+by_name["ratio"] = ((by_name["count"] / state_total)
+                    / (by_name["other_count"] / (us_total - state_total)))
+
+# Keep names with at least 200 babies in the state, then take the highest ratio.
+eligible = by_name[(by_name["count"] >= 200) & (by_name["other_count"] > 0)]
+top_names = eligible.loc[eligible.groupby(["state", "sex"], observed=True)["ratio"].idxmax()]
+tiles = top_names.pivot(index="state", columns="sex", values="name")
+```
+
+**How @fig-map is built.** For 2016–2025 we compute, for each state and
+name, its share of the state's babies divided by its share of babies in all
+other states (the *over-representation ratio*). Only names with at least 200
+babies in the state are considered, and placeholder names are excluded. Each
+tile shows the girls' and boys' names with the highest ratio; the tile shade
+is the state's 2025 adjusted distance from the rest of the US
+(@fig-divergence), averaged over girls and boys and rescaled from lightest
+(closest to the rest of the US) to darkest (furthest).
+
+```{python}
+#| label: fig-map
+#| fig-cap: "The most over-represented girls' name (blue, top) and boys' name (orange, bottom) in each state, 2016–2025. Tile shade: 2025 adjusted distance from the rest of the US (average of girls and boys), from lightest (closest) to darkest (furthest)."
+TILES = {"AK": (0, 0), "ME": (0, 11), "VT": (1, 10), "NH": (1, 11),
+         "WA": (2, 1), "ID": (2, 2), "MT": (2, 3), "ND": (2, 4), "MN": (2, 5),
+         "IL": (2, 6), "WI": (2, 7), "MI": (2, 8), "NY": (2, 9), "RI": (2, 10), "MA": (2, 11),
+         "OR": (3, 1), "NV": (3, 2), "WY": (3, 3), "SD": (3, 4), "IA": (3, 5),
+         "IN": (3, 6), "OH": (3, 7), "PA": (3, 8), "NJ": (3, 9), "CT": (3, 10),
+         "CA": (4, 1), "UT": (4, 2), "CO": (4, 3), "NE": (4, 4), "MO": (4, 5),
+         "KY": (4, 6), "WV": (4, 7), "VA": (4, 8), "MD": (4, 9), "DE": (4, 10),
+         "AZ": (5, 2), "NM": (5, 3), "KS": (5, 4), "AR": (5, 5), "TN": (5, 6),
+         "NC": (5, 7), "SC": (5, 8), "DC": (5, 9), "OK": (6, 4), "LA": (6, 5),
+         "MS": (6, 6), "AL": (6, 7), "GA": (6, 8), "HI": (7, 0), "TX": (7, 4), "FL": (7, 9)}
+shade = divergence[divergence["year"] == 2025].groupby("state")["jsd"].mean()
+shade = (shade - shade.min()) / (shade.max() - shade.min())  # rescale to 0–1
+cmap = plt.get_cmap("Blues")
+
+fig, ax = plt.subplots(figsize=(12, 6.5))
+for state, (row, col) in TILES.items():
+    ax.add_patch(plt.Rectangle((col, -row), 0.94, 0.94, color=cmap(0.05 + 0.35 * shade[state])))
+    ax.text(col + 0.05, -row + 0.75, state, fontsize=8.5, weight="bold", color="#555555")
+    ax.text(col + 0.05, -row + 0.45, tiles.loc[state, "F"], fontsize=8, color=COLORS["F"])
+    ax.text(col + 0.05, -row + 0.15, tiles.loc[state, "M"], fontsize=8, color=COLORS["M"])
+ax.set(xlim=(-0.1, 12), ylim=(-7.1, 1))
+ax.axis("off")
+plt.show()
+```
+
+**States also have their own favourite names.** The selected names are,
+at the median, `{python} f"{top_names['ratio'].median():.1f}"` times more
+common in their state than elsewhere. Examples include *Abdullahi* in
+Minnesota, *Rochel* and *Binyomin* in New Jersey, *Kai* and *Kaia* in Hawaii,
+and *Landry* and *Beaux* in Louisiana. These are relative preferences, not
+the most common names in each state. Language, community composition and
+regional culture are plausible explanations, but the data contain no
+variables that could confirm them.
+
+**What this means for the analysis.** @fig-divergence and @fig-map compare
+each state with the rest of the country.
+Neither shows whether some states resemble each other, forming regions.
+Section 4.3 therefore compares every pair of states and groups similar
+ones with hierarchical clustering, using the same distance and name lists
+as @fig-divergence.
+
+## RQ3: stability of name–sex associations {#sec-rq3-stability}
+
+```{python}
+#| label: name-sex
+# One row per name and year with girls (F) and boys (M); a missing record = 0.
+fm = (nat.pivot_table(index=["name", "year"], columns="sex", values="count",
+                      aggfunc="sum", fill_value=0, observed=True)
+      .reset_index())
+fm["total"] = fm["F"] + fm["M"]
+fm["female_share"] = fm["F"] / fm["total"]
+
+# Historical period: the first decade (up to the 1990s) with ≥ 1,000 babies.
+fm["decade"] = fm["year"] // 10 * 10
+decades = fm[fm["year"] <= 1999].groupby(["name", "decade"])[["F", "total"]].sum().reset_index()
+first = (decades[decades["total"] >= 1000].sort_values(["name", "decade"])
+         .drop_duplicates("name").set_index("name"))
+
+# Recent period: 2016–2025, again with ≥ 1,000 babies.
+recent_fm = fm[fm["year"].between(2016, 2025)].groupby("name")[["F", "total"]].sum()
+recent_fm = recent_fm[recent_fm["total"] >= 1000]
+
+cohort = pd.DataFrame({
+    "first_share": first["F"] / first["total"],
+    "recent_share": recent_fm["F"] / recent_fm["total"],
+}).dropna()  # names common in both periods
+cohort["all_time_babies"] = fm.groupby("name")["total"].sum()
+cohort["shift"] = "No large shift"
+cohort.loc[(cohort["first_share"] < 0.3) & (cohort["recent_share"] > 0.7), "shift"] = "Male → female"
+cohort.loc[(cohort["first_share"] > 0.7) & (cohort["recent_share"] < 0.3), "shift"] = "Female → male"
+m2f = cohort[cohort["shift"] == "Male → female"].sort_values("all_time_babies", ascending=False)
+f2m = cohort[cohort["shift"] == "Female → male"].sort_values("all_time_babies", ascending=False)
+stable = (((cohort["first_share"] < 0.3) & (cohort["recent_share"] < 0.3))
+          | ((cohort["first_share"] > 0.7) & (cohort["recent_share"] > 0.7)))
+
+# Shared names: each year, the share of all babies whose name is 20–80% female.
+fm["shared"] = fm["female_share"].between(0.2, 0.8)
+shared_share = (fm[fm["shared"]].groupby("year")["total"].sum()
+                / fm.groupby("year")["total"].sum())
+```
+
+**How @fig-switch is built.** For each name we add girls and boys together
+and compute its **female share** = girls ÷ (girls + boys). We compare two
+periods: the name's first decade with at least 1,000 babies (up to the
+1990s) and 2016–2025 (also at least 1,000 babies). Only names common in
+*both* periods are kept. Because the first common decade ranges from the
+1880s to the 1990s, the gap between the two periods varies from about 20 to
+more than 100 years. A name *shifts* if it goes from under 30% female
+(predominantly male) to over 70% female (predominantly female), or the
+reverse. Panel B shows, for each year, the share of all babies whose name
+is between 20% and 80% female, a simple measure of how common gender-mixed
+names are; with this band, a name counts as mixed only when both sexes
+use it substantially. These cut-offs are conventional choices, and
+@sec-rq3-analysis shows that the conclusions hold under alternatives.
+
+```{python}
+#| label: fig-switch
+#| fig-cap: "A: female share of each eligible name in its first common decade versus 2016–2025 (dot size grows with total babies). B: share of all babies with a name that is 20–80% female, 1880–2025."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10.5, 4.8))
+shift_colors = {"No large shift": "#c8c8c8", "Male → female": COLORS["F"], "Female → male": COLORS["M"]}
+for label, color in shift_colors.items():
+    sub = cohort[cohort["shift"] == label]
+    a.scatter(sub["first_share"], sub["recent_share"], s=np.sqrt(sub["all_time_babies"]) / 12,
+              color=color, alpha=0.7, lw=0, label=f"{label} ({len(sub):,})")
+a.plot([0, 1], [0, 1], color="#aaaaaa", lw=0.8, ls="--")
+a.set(title="A. Female share: then versus now", xlabel="Female share, first common decade",
+      ylabel="Female share, 2016–2025", aspect="equal")
+as_percent(a)
+as_percent(a, "x")
+a.legend(loc="lower right", fontsize=8, markerscale=0.6, frameon=True)
+
+b.plot(shared_share.index, shared_share, color="#55799f", lw=2)
+b.set(title="B. Babies with a gender-mixed name", xlabel="Birth year",
+      ylabel="Share of babies", ylim=(0, None))
+as_percent(b)
+fig.tight_layout()
+plt.show()
+```
+
+**Most names keep their association; large shifts go mostly towards
+girls.** Of `{python} f"{len(cohort):,}"` eligible names,
+`{python} f"{stable.sum():,}"` (`{python} f"{stable.mean():.1%}"`) stay
+predominantly with the same sex in both periods, and
+`{python} f"{len(cohort) - stable.sum() - len(m2f) - len(f2m):,}"` are
+between 30% and 70% female in at least one period. (Together these form
+the grey "no large shift" group in @fig-switch.) Of the large shifts,
+`{python} len(m2f)` move from mainly male to mainly female, against only
+`{python} len(f2m)` in the other direction, which matches the asymmetry
+described by Lieberson et al. (2000). These results cover names that were
+common both historically and recently; names that faded away are not
+included.
+
+Gender-mixed names have become more common, but not steadily
+(@fig-switch B). Their share of babies stayed between
+`{python} f"{shared_share.loc[1940:1990].min():.1%}"` and
+`{python} f"{shared_share.loc[1940:1990].max():.1%}"` from 1940 to 1990,
+then rose to a peak of `{python} f"{shared_share.max():.1%}"` in
+`{python} int(shared_share.idxmax())`, the highest level on record, and stood at
+`{python} f"{shared_share.loc[2025]:.1%}"` in 2025.
+
+**How @fig-switchers is built.** We take the six most common male-to-female
+names and the two female-to-male names (ranked by total babies since 1880)
+and plot their female share each year. Years with fewer than 200 babies
+are left blank because the share would be unreliable.
+
+```{python}
+#| label: fig-switchers
+#| fig-cap: "Female share by year for the six most common male-to-female names (blue) and the two female-to-male shifts (orange). Years with fewer than 200 babies are not shown."
+chosen = list(m2f.index[:6]) + list(f2m.index[:2])
+fig, axes = plt.subplots(2, 4, figsize=(10.5, 5), sharex=True, sharey=True)
+for name, ax in zip(chosen, axes.flat):
+    trace = fm[fm["name"] == name].set_index("year")
+    trace = trace["female_share"].where(trace["total"] >= 200)
+    color = COLORS["F"] if name in m2f.index else COLORS["M"]
+    ax.plot(trace.index, trace, color=color, lw=1.8)
+    ax.axhline(0.5, color="#aaaaaa", lw=0.8, ls="--")
+    ax.set_title(name, color=color)
+    ax.set(xlim=(1880, 2025), ylim=(-0.03, 1.03), yticks=[0, 0.5, 1])
+    as_percent(ax)
+fig.supylabel("Female share")
+fig.supxlabel("Birth year")
+fig.tight_layout()
+plt.show()
+```
+
+The most common male-to-female names are
+`{python} ", ".join(m2f.index[:5])` and `{python} m2f.index[5]`; the
+female-to-male shifts are `{python} " and ".join(f2m.index[:2])`. Their
+paths differ: some cross over quickly, others move back and forth or stay
+mixed for decades. A change between two endpoints is therefore not always
+a smooth or permanent switch.
+
+**What this means for the analysis.** Two questions remain open. The
+imbalance of `{python} len(m2f)` against `{python} len(f2m)` rests on few
+names and on chosen thresholds, so it needs a statistical test and a
+sensitivity analysis. And because the endpoint comparison ignores the path
+between the two periods, Section 4.4 also clusters whole female-share trajectories.
+
+# Analysis
+
+## Popularity trajectories: k-means clustering
+
+**Aim.** @fig-life-cycles shows that, on average, recent names have
+shorter life cycles. Averages can hide different *types* of life cycle,
+however. We use k-means clustering to ask whether popular names fall into
+a small number of recognisable shapes, and whether these shapes have
+become more or less common over time.
+
+**Method.** Each of the `{python} f"{len(series):,}"` name–sex series from
+@fig-life-cycles becomes a vector of 41 numbers: its share relative to its
+own peak, from 20 years before to 20 years after the peak. Because every
+series peaks between 1900 and 2005, the whole window is always inside the
+data. Dividing by the peak removes differences in *how* popular a name
+was, so the clustering compares only the *shape* of the curve. The
+k-means algorithm (MacQueen, 1967) then splits the series into *k* groups so that the curves within each
+group are as close as possible to the group's average curve (its
+*centroid*), measured by squared Euclidean distance.
+
+```{python}
+#| label: kmeans-select
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score, adjusted_rand_score
+
+# One row per series: relative share from 20 years before to 20 years after its peak.
+WINDOW = 20
+X = np.array([relative.loc[idx, peak - WINDOW: peak + WINDOW].to_numpy()
+              for idx, peak in zip(relative.index, series["peak_year"])])
+
+# Try k = 2 to 8. Inertia: total squared distance to the centroids (lower = tighter).
+# Silhouette: how much closer each curve is to its own group than to the next
+# one (from -1 to 1; higher = better separated).
+k_scores = []
+for k in range(2, 9):
+    model = KMeans(n_clusters=k, n_init=20, random_state=2026).fit(X)
+    k_scores.append({"k": k, "inertia": model.inertia_,
+                     "silhouette": silhouette_score(X, model.labels_)})
+k_scores = pd.DataFrame(k_scores).set_index("k")
+
+# Stability for the chosen k: refit on 30 bootstrap samples (series drawn
+# with replacement), assign every series with each refitted model and compare
+# with the full-data grouping (adjusted Rand index: 1 = identical groupings).
+K = 3
+full_labels = KMeans(n_clusters=K, n_init=20, random_state=2026).fit_predict(X)
+boot_rng = np.random.default_rng(2026)
+boot_ari = []
+for b in range(30):
+    sample = boot_rng.choice(len(X), size=len(X), replace=True)
+    refit = KMeans(n_clusters=K, n_init=10, random_state=b).fit(X[sample])
+    boot_ari.append(adjusted_rand_score(full_labels, refit.predict(X)))
+boot_ari = np.array(boot_ari)
+```
+
+```{python}
+#| label: fig-kmeans-select
+#| fig-cap: "Choosing the number of clusters. A: inertia (within-cluster squared distance) falls as k grows, with no sharp elbow. B: average silhouette score; k = 3 and k = 4 score the same."
+fig, (a, b) = plt.subplots(1, 2, figsize=(9, 3.4))
+a.plot(k_scores.index, k_scores["inertia"], marker="o", color="#55799f")
+a.set(title="A. Inertia", xlabel="Number of clusters k", ylabel="Within-cluster squared distance")
+b.plot(k_scores.index, k_scores["silhouette"], marker="o", color="#55799f")
+b.axvline(K, color="#c0602b", ls="--", lw=1)
+b.set(title="B. Silhouette score", xlabel="Number of clusters k", ylabel="Average silhouette")
+fig.tight_layout()
+plt.show()
+```
+
+**Choosing k.** The inertia curve (@fig-kmeans-select A) bends gradually,
+without a clear elbow. The silhouette score (Rousseeuw, 1987) is highest for k = 2
+(`{python} f"{k_scores.loc[2, 'silhouette']:.2f}"`), but two groups only
+separate long-lived from short-lived names. k = 3 and k = 4 score the same
+(`{python} f"{k_scores.loc[3, 'silhouette']:.2f}"` and
+`{python} f"{k_scores.loc[4, 'silhouette']:.2f}"`), so we choose the simpler
+k = 3. This is a judgement call: the data do not single out one value of k,
+and we prefer the smallest number of groups that separates more than two
+shapes. The grouping is reasonably stable: refitting on 30 bootstrap
+samples gives a median adjusted Rand index (Hubert & Arabie, 1985) of
+`{python} f"{np.median(boot_ari):.2f}"` with the full-data grouping (lowest
+`{python} f"{boot_ari.min():.2f}"`; 1 means identical groupings). The modest
+silhouette values tell us the shapes form a continuum rather than sharply
+separated types: the clusters are useful summaries, not natural categories.
+
+```{python}
+#| label: kmeans-fit
+model = KMeans(n_clusters=K, n_init=20, random_state=2026).fit(X)
+
+# Name the clusters by the width of their average curve (widest = most durable).
+width = model.cluster_centers_.sum(axis=1)
+order = np.argsort(-width)
+CLUSTER_NAMES = ["Classic", "Rise and slow fade", "Fad"]
+label_of = {cluster: CLUSTER_NAMES[rank] for rank, cluster in enumerate(order)}
+series["shape"] = pd.Categorical([label_of[c] for c in model.labels_], CLUSTER_NAMES)
+centroids = pd.DataFrame(model.cluster_centers_[order], index=CLUSTER_NAMES,
+                         columns=range(-WINDOW, WINDOW + 1))
+SHAPE_COLORS = dict(zip(CLUSTER_NAMES, ["#1f3f63", "#6a9a4a", "#c0602b"]))
+
+# Share of each shape among names peaking in each period.
+series["era"] = eras
+shape_by_era = pd.crosstab(series["era"], series["shape"], normalize="index")
+```
+
+```{python}
+#| label: tbl-kmeans
+#| tbl-cap: "The three life-cycle shapes. Examples are the series with the highest peak share in each cluster."
+cluster_table = series.groupby("shape", observed=True).agg(
+    series=("peak_year", "size"),
+    median_peak_year=("peak_year", "median"),
+    median_years_near_peak=("years_near_peak", "median"),
+)
+cluster_table["examples"] = [
+    ", ".join(series[series["shape"] == s].nlargest(5, "peak_share").index.get_level_values("name"))
+    for s in cluster_table.index
+]
+cluster_table = cluster_table.reset_index()
+cluster_table.columns = ["Shape", "Series", "Median peak year", "Median years near peak", "Examples"]
+Markdown(cluster_table.to_markdown(index=False, floatfmt=".0f"))
+```
+
+```{python}
+#| label: fig-kmeans
+#| fig-cap: "k-means life-cycle shapes (k = 3). A: average curve (centroid) of each cluster, as a share of the peak. B: share of each shape among names peaking in each period (colours as in A)."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.2), gridspec_kw={"width_ratios": [1.3, 1]})
+for shape in CLUSTER_NAMES:
+    n = (series["shape"] == shape).sum()
+    a.plot(centroids.columns, centroids.loc[shape], color=SHAPE_COLORS[shape], lw=2.2,
+           label=f"{shape} ({n})")
+a.axhline(0.5, color="#999999", lw=0.8, ls="--")
+a.set(title="A. Average curve of each cluster", xlabel="Years from peak",
+      ylabel="Share relative to peak", ylim=(0, 1.05))
+as_percent(a)
+a.legend(loc="lower center")
+
+era_sizes = series["era"].value_counts().reindex(shape_by_era.index)
+bar_labels = [f"{era}\n(n = {n})" for era, n in era_sizes.items()]
+bottom = np.zeros(len(shape_by_era))
+for shape in CLUSTER_NAMES:
+    b.bar(bar_labels, shape_by_era[shape], bottom=bottom,
+          color=SHAPE_COLORS[shape], label=shape)
+    bottom += shape_by_era[shape].to_numpy()
+b.set(title="B. Shapes by peak period", xlabel="Peak years", ylabel="Share of series")
+as_percent(b)
+b.grid(False)
+fig.tight_layout()
+plt.show()
+```
+
+**Results.** The three clusters have clearly different shapes
+(@fig-kmeans A, @tbl-kmeans):
+
+- **Classics** stay at or close to half their peak across the whole
+  41-year window and, counted over the full 1880–2025 record, spend a
+  median of `{python} f"{cluster_table.iloc[0, 3]:.0f}"` years near the
+  peak. These are long-lived names such as *Robert* and *James*.
+- **Fads** rise steeply and fall almost as fast: a median of only
+  `{python} f"{cluster_table.iloc[2, 3]:.0f}"` years near the peak over the
+  full record
+  (*Linda*, *Shirley*, *Jason*).
+- **Rise and slow fade** names climb quickly but decline more gradually.
+  Their curve is asymmetric: five years after the peak they are still at
+  `{python} f"{centroids.loc['Rise and slow fade', 5]:.0%}"` of it, against
+  `{python} f"{centroids.loc['Rise and slow fade', -5]:.0%}"` five years before.
+
+The mix of shapes has changed strongly over time (@fig-kmeans B). Among
+names that peaked in 1900–24,
+`{python} f"{shape_by_era.iloc[0]['Classic']:.0%}"` are classics; among
+names that peaked in 1975–2005, only
+`{python} f"{shape_by_era.iloc[-1]['Classic']:.0%}"` are, while fads rise
+from `{python} f"{shape_by_era.iloc[0]['Fad']:.0%}"` to
+`{python} f"{shape_by_era.iloc[-1]['Fad']:.0%}"`. This answers the first
+part of RQ1: popular names do follow a small number of recognisable life
+cycles, and the shorter average life cycles of @fig-life-cycles go
+together with a **change in the mix: fewer classics and more fads**.
+
+```{python}
+#| label: kmeans-robust
+def classic_trend(selected_peaks):
+    """Refit k-means (k = 3) on a different selection of names and return the
+    share of classics and fads among names peaking in each period."""
+    chosen = nat.merge(selected_peaks[["name", "sex"]], on=["name", "sex"])
+    s = (chosen.pivot_table(index=["name", "sex"], columns="year",
+                            values="published_share", observed=True)
+         .reindex(columns=range(1880, 2026)).fillna(0))
+    rel = s.div(s.max(axis=1), axis=0)
+    peak_years = selected_peaks.set_index(["name", "sex"]).loc[rel.index, "peak_year"]
+    curves_x = np.array([rel.loc[i, p - WINDOW: p + WINDOW].to_numpy()
+                         for i, p in zip(rel.index, peak_years)])
+    km = KMeans(n_clusters=K, n_init=20, random_state=2026).fit(curves_x)
+    widest = km.cluster_centers_.sum(axis=1)
+    era = pd.cut(peak_years.to_numpy(), [1899, 1924, 1949, 1974, 2005])
+    is_classic = pd.Series(km.labels_ == widest.argmax()).groupby(era, observed=True).mean()
+    is_fad = pd.Series(km.labels_ == widest.argmin()).groupby(era, observed=True).mean()
+    return len(curves_x), is_classic, is_fad
+
+all_peaks = nat.loc[peak_rows, ["name", "sex", "year", "published_share", "rank"]]
+all_peaks.columns = ["name", "sex", "peak_year", "peak_share", "peak_rank"]
+all_peaks = all_peaks[all_peaks["peak_year"].between(1900, 2005)]
+selections = {
+    "Peak share ≥ 0.05%": all_peaks[all_peaks["peak_share"] >= 0.0005],
+    "Peak share ≥ 0.1% (main analysis)": all_peaks[all_peaks["peak_share"] >= 0.001],
+    "Peak share ≥ 0.2%": all_peaks[all_peaks["peak_share"] >= 0.002],
+    "Top 50 in its peak year": all_peaks[all_peaks["peak_rank"] <= 50],
+}
+robust_rows = []
+for label, chosen in selections.items():
+    n, classic, fad = classic_trend(chosen)
+    robust_rows.append({"Selection": label, "Series": n,
+                        "Classics 1900–24": classic.iloc[0], "Classics 1925–49": classic.iloc[1],
+                        "Classics 1975–2005": classic.iloc[-1],
+                        "Fads 1900–24": fad.iloc[0], "Fads 1975–2005": fad.iloc[-1]})
+kmeans_robust = pd.DataFrame(robust_rows)
+```
+
+```{python}
+#| label: tbl-kmeans-robust
+#| tbl-cap: "Robustness of the change in life-cycle shapes. Each row refits k-means (k = 3) on a different selection of popular names and reports the share of classics and fads among names peaking in each period."
+shown = kmeans_robust.copy()
+for col in shown.columns[2:]:
+    shown[col] = shown[col].map("{:.0%}".format)
+Markdown(shown.to_markdown(index=False))
+```
+
+**Robustness.** Two features of the selection could create the trend
+artificially. First, for names peaking in 1900–24 the 20 years before the
+peak fall in 1880–1904, when coverage is poorest. Second, naming has become
+less concentrated (@fig-concentration), so a fixed share threshold such as
+0.1% selects only exceptional hits in recent decades. @tbl-kmeans-robust
+addresses both. The decline in classics holds for every selection,
+including one based on rank rather than share, and it holds without the
+first period: classics fall from
+`{python} f"{kmeans_robust.iloc[1]['Classics 1925–49']:.0%}"` of names
+peaking in 1925–49 to
+`{python} f"{kmeans_robust.iloc[1]['Classics 1975–2005']:.0%}"` of those
+peaking in 1975–2005.
+
+**Model assumptions.** The k-means algorithm assigns each curve to the nearest centroid
+in Euclidean distance, so it works best when all variables are on the same
+scale and the groups are compact, of similar spread and not too unequal in
+size. The first condition holds by construction: every variable is a share
+relative to the peak, between 0 and 1. We check the others below, and
+compare the result with Ward hierarchical clustering, which merges curves
+step by step instead of fitting centroids.
+
+```{python}
+#| label: kmeans-assumptions
+from sklearn.cluster import AgglomerativeClustering
+
+X_arr = np.asarray(X)
+spread_by_cluster = pd.Series(
+    {label_of[c]: np.sqrt(((X_arr[model.labels_ == c] - model.cluster_centers_[c]) ** 2)
+                          .sum(axis=1).mean())
+     for c in range(K)})
+size_by_cluster = series["shape"].value_counts()
+ward_labels = AgglomerativeClustering(n_clusters=K, linkage="ward").fit_predict(X_arr)
+ward_ari = adjusted_rand_score(model.labels_, ward_labels)
+# Name Ward's groups the same way (widest curves = classics) and redo the trend.
+ward_width = series["years_near_peak"].groupby(ward_labels).median()
+ward_classic = (ward_labels == ward_width.idxmax())
+ward_trend = pd.Series(ward_classic, index=series.index).groupby(series["era"], observed=True).mean()
+```
+
+The three clusters have similar sizes
+(`{python} int(size_by_cluster.min())`–`{python} int(size_by_cluster.max())`
+series) and similar spreads: the typical distance of a curve to its
+centroid ranges from `{python} f"{spread_by_cluster.min():.2f}"` to
+`{python} f"{spread_by_cluster.max():.2f}"`. Ward clustering, however,
+assigns many individual curves differently (adjusted Rand index with
+k-means `{python} f"{ward_ari:.2f}"`). This confirms that the curves form a
+continuum, so the boundaries between shapes depend on the method. The
+main finding does not: with Ward's groups, classics fall from
+`{python} f"{ward_trend.iloc[0]:.0%}"` of names peaking in 1900–24 to
+`{python} f"{ward_trend.iloc[-1]:.0%}"` of those peaking in 1975–2005.
+
+**Limitations.** The clusters describe only names that became popular, and
+early classics may have been popular before 1880, outside our window. The
+choice of k involves judgement, and the silhouette scores show that the
+boundaries between shapes are soft.
+
+## Spelling and popularity period: ridge regression
+
+**Aim.** @fig-endings suggests that the letters of a name are linked to
+the period in which it was popular. We test whether this link is strong
+enough to **predict** that period for names the model has never seen.
+
+**Target and data.** For each national name–sex series with at least 1,000
+babies in total, the target is its **average birth year**, weighting each
+year by its number of babies. For example, a name given mostly in the 1950s
+has a target near 1955. The target describes when the name was popular,
+not the age of any particular person.
+
+**Features.** We describe each name by its **character n-grams**, the
+sequences of 1 to 4 consecutive letters it contains, with a marker for the
+start and end of the name. *Jayden*, for instance, contains `j`, `ja`,
+`ay`, `den`, `en_` (where `_` marks the end), and so on. Each n-gram becomes
+a 0/1 variable, so there are thousands of correlated features. We add the
+recorded sex as one more 0/1 variable.
+
+**Model.** **Ridge regression** (Hoerl & Kennard, 1970) is a linear regression with an L2 penalty:
+it shrinks the coefficients towards zero, which prevents overfitting when
+there are many correlated features. The strength of the penalty (α) and
+the maximum n-gram length are chosen by five-fold cross-validation on the
+training set only.
+
+**Validation.** We set aside 20% of the names as a test set. Both sexes of
+a spelling always fall in the same set, so the test measures performance
+on **unseen spellings**. We compare the model's mean absolute error (MAE),
+in years, with two simple baselines: predicting the average of the
+training set, and predicting the average for names with the same sex and
+final letter.
+
+```{python}
+#| label: ridge
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.model_selection import GroupShuffleSplit, GroupKFold, GridSearchCV
+from sklearn.metrics import mean_absolute_error, r2_score
+
+# One row per name–sex series: total babies and baby-weighted average birth year.
+nat["year_x_count"] = nat["year"] * nat["count"]
+names = nat.groupby(["name", "sex"], observed=True)[["count", "year_x_count"]].sum().reset_index()
+names["mean_year"] = names["year_x_count"] / names["count"]
+names = names[names["count"] >= 1000].reset_index(drop=True)
+names["name"] = names["name"].astype(str)
+names["sex"] = names["sex"].astype(str)
+
+# Train/test split by name, so both sexes of a spelling stay in the same set.
+splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=2026)
+train_idx, test_idx = next(splitter.split(names, groups=names["name"]))
+train, test = names.iloc[train_idx], names.iloc[test_idx]
+
+# Features: 0/1 character n-grams of the name (char_wb adds start/end markers) + sex.
+features = ColumnTransformer([
+    ("ngrams", CountVectorizer(analyzer="char_wb", binary=True, min_df=5), "name"),
+    ("sex", OneHotEncoder(), ["sex"]),
+])
+pipeline = Pipeline([("features", features), ("ridge", Ridge())])
+
+# Choose n-gram length and penalty by 5-fold cross-validation, grouped by name.
+search = GridSearchCV(
+    pipeline,
+    {"features__ngrams__ngram_range": [(1, 2), (1, 3), (1, 4)],
+     "ridge__alpha": [0.3, 1, 3, 10, 30, 100]},
+    cv=GroupKFold(n_splits=5), scoring="neg_mean_absolute_error",
+)
+search.fit(train[["name", "sex"]], train["mean_year"], groups=train["name"])
+best = search.best_params_
+test = test.assign(predicted=search.predict(test[["name", "sex"]]))
+
+# Baselines, both estimated on the training set only.
+train_mean = train["mean_year"].mean()
+by_letter = (train.assign(last=train["name"].str[-1].str.lower())
+             .groupby(["sex", "last"])["mean_year"].mean())
+test["letter_baseline"] = [by_letter.get((sex, name[-1].lower()), train_mean)
+                           for sex, name in zip(test["sex"], test["name"])]
+
+scores = pd.DataFrame({
+    "Model": ["Training average (baseline)", "Same sex and final letter (baseline)",
+              "Ridge regression on n-grams"],
+    "MAE (years)": [mean_absolute_error(test["mean_year"], np.full(len(test), train_mean)),
+                    mean_absolute_error(test["mean_year"], test["letter_baseline"]),
+                    mean_absolute_error(test["mean_year"], test["predicted"])],
+    "R²": [r2_score(test["mean_year"], np.full(len(test), train_mean)),
+           r2_score(test["mean_year"], test["letter_baseline"]),
+           r2_score(test["mean_year"], test["predicted"])],
+})
+scores["R²"] = scores["R²"].round(2) + 0.0  # avoid printing "-0.00"
+ridge_mae = scores["MAE (years)"].iloc[2]
+
+# Uncertainty: 95% bootstrap interval for the model's MAE and for its gain
+# over the final-letter baseline, resampling test names with replacement.
+model_err = (test["mean_year"] - test["predicted"]).abs().to_numpy()
+letter_err = (test["mean_year"] - test["letter_baseline"]).abs().to_numpy()
+ci_rng = np.random.default_rng(2026)
+boot = ci_rng.integers(0, len(test), size=(2000, len(test)))
+mae_ci = np.percentile(model_err[boot].mean(axis=1), [2.5, 97.5])
+gain_ci = np.percentile((letter_err[boot] - model_err[boot]).mean(axis=1), [2.5, 97.5])
+```
+
+```{python}
+#| label: tbl-ridge
+#| tbl-cap: "Test-set performance on unseen spellings. MAE: mean absolute error between predicted and actual average birth year. R²: share of the variance in average birth year explained."
+Markdown(scores.to_markdown(index=False, floatfmt=".2f"))
+```
+
+```{python}
+#| label: fig-ridge
+#| fig-cap: "Ridge regression on name spelling. A: predicted versus actual average birth year for test-set names (dashed line = perfect prediction). B: the ten n-grams that push the prediction most towards earlier and later years (_ marks the start or end of a name)."
+fitted = search.best_estimator_
+coefs = pd.Series(fitted.named_steps["ridge"].coef_,
+                  index=fitted.named_steps["features"].get_feature_names_out())
+ngram_coefs = coefs[coefs.index.str.startswith("ngrams__")]
+ngram_coefs.index = ngram_coefs.index.str.replace("ngrams__", "").str.replace(" ", "_")
+extremes = pd.concat([ngram_coefs.nsmallest(10), ngram_coefs.nlargest(10).iloc[::-1]])
+
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.6), gridspec_kw={"width_ratios": [1.1, 1]})
+a.scatter(test["mean_year"], test["predicted"], s=6, alpha=0.35, color="#55799f", lw=0)
+a.plot([1900, 2025], [1900, 2025], color="#c0602b", ls="--", lw=1)
+a.set(title="A. Predicted vs actual (test set)", xlabel="Actual average birth year",
+      ylabel="Predicted average birth year", xlim=(1895, 2030), ylim=(1895, 2030))
+
+colors = ["#2f5f8a" if c < 0 else "#c0602b" for c in extremes]
+b.barh(extremes.index, extremes, color=colors)
+b.axvline(0, color="#555555", lw=0.8)
+b.set(title="B. Strongest spelling signals", xlabel="Effect on predicted year (years)")
+b.tick_params(axis="y", labelsize=8.5)
+b.grid(axis="y", visible=False)
+fig.tight_layout()
+plt.show()
+```
+
+**Results.** Cross-validation selects n-grams of up to
+`{python} best["features__ngrams__ngram_range"][1]` letters and a penalty
+α = `{python} best["ridge__alpha"]`. On the
+`{python} f"{len(test):,}"` test names, the model predicts the average
+birth year with a mean error of
+**`{python} f"{ridge_mae:.1f}"` years** (@tbl-ridge), compared with
+`{python} f"{scores['MAE (years)'].iloc[0]:.1f}"` years for the training
+average and `{python} f"{scores['MAE (years)'].iloc[1]:.1f}"` years for the
+final-letter baseline. A 95% bootstrap interval for the model's error is
+`{python} f"{mae_ci[0]:.1f}"`–`{python} f"{mae_ci[1]:.1f}"` years, and its
+gain over the final-letter baseline is
+`{python} f"{gain_ci[0]:.1f}"`–`{python} f"{gain_ci[1]:.1f}"` years, so the
+improvement is not due to the particular test names drawn. Spelling and
+sex together explain about `{python} f"{scores['R²'].iloc[2]:.0%}"` of the
+variation in when names were popular, while sex and the final letter
+explain only `{python} f"{scores['R²'].iloc[1]:.0%}"`.
+
+Panel B shows the letter patterns with the strongest effect. Endings
+such as *-ssie*, *-nnie* and *-tha* (as in *Bessie*, *Minnie*, *Martha*)
+pull the prediction about 20 years earlier, while patterns such as *hud*
+(*Hudson*), *x* (*Jaxon*, *Paxton*) and *jor* (*Jordyn*) pull it later.
+Panel A shows the main weakness: predictions are pulled towards the
+middle, so the earliest names are predicted too late and the most recent
+too early. This is expected from a penalised linear model trained on a
+sample where most names peak after 1980.
+
+**Model assumptions and diagnostics.** Ridge regression is used here for
+prediction, so its accuracy is judged on unseen names rather than on
+p-values. Its assumptions still matter for how far the results can be
+trusted, and we check them on the test-set residuals (actual minus
+predicted average birth year, @fig-ridge-diagnostics).
+
+```{python}
+#| label: ridge-diagnostics
+from scipy import stats
+
+resid = test["mean_year"] - test["predicted"]
+resid_skew = stats.skew(resid)
+resid_kurt = stats.kurtosis(resid)  # excess kurtosis: 0 for a normal distribution
+# Spread of the residuals across the range of predictions (equal spread = homoscedastic).
+pred_bins = pd.qcut(test["predicted"], 5)
+spread = resid.groupby(pred_bins, observed=True).std()
+def bin_text(interval):
+    """Describe a prediction bin; the outer bins are open-ended."""
+    position = list(spread.index).index(interval)
+    if position == 0:
+        return f"predicted before {interval.right:.0f}"
+    if position == len(spread) - 1:
+        return f"predicted after {interval.left:.0f}"
+    return f"predicted {interval.left:.0f}–{interval.right:.0f}"
+widest, narrowest = bin_text(spread.idxmax()), bin_text(spread.idxmin())
+# Residuals against the actual year reveal shrinkage towards the middle.
+shrink_corr = np.corrcoef(test["mean_year"], resid)[0, 1]
+pred_corr = np.corrcoef(test["predicted"], resid)[0, 1]
+# Collinearity: overlapping n-grams (e.g. "nn", "nni", "nnie") share information.
+X_train = fitted.named_steps["features"].transform(train[["name", "sex"]])
+n_features = X_train.shape[1]
+```
+
+```{python}
+#| label: fig-ridge-diagnostics
+#| fig-cap: "Residual diagnostics for the ridge regression (test set). A: residuals against predicted year, with the median residual in five bins of the prediction (orange). B: normal Q–Q plot of the standardised residuals; points on the line would mean normally distributed residuals."
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4.2))
+a.scatter(test["predicted"], resid, s=6, alpha=0.35, color="#55799f", lw=0)
+a.axhline(0, color="#555555", lw=0.8)
+bin_mid = test["predicted"].groupby(pred_bins, observed=True).median()
+a.plot(bin_mid, resid.groupby(pred_bins, observed=True).median(), "o-", color="#c0602b")
+a.set(title="A. Residuals vs predicted", xlabel="Predicted average birth year",
+      ylabel="Residual (actual − predicted, years)")
+(osm, osr), (slope, intercept, _) = stats.probplot((resid - resid.mean()) / resid.std())
+b.scatter(osm, osr, s=6, alpha=0.35, color="#55799f", lw=0)
+b.plot(osm, slope * osm + intercept, color="#c0602b", ls="--", lw=1)
+b.set(title="B. Normal Q–Q plot", xlabel="Theoretical quantiles",
+      ylabel="Standardised residuals")
+fig.tight_layout()
+plt.show()
+```
+
+- **Linearity and mean zero.** The residuals average
+  `{python} f"{resid.mean():.1f}"` years and show little trend against the
+  prediction (correlation `{python} f"{pred_corr:.2f}"`, Panel A). Against
+  the *actual* year, however, they are strongly correlated
+  (`{python} f"{shrink_corr:.2f}"`): this is the shrinkage towards the
+  middle visible in @fig-ridge, so the model is least reliable for the
+  oldest and newest names.
+- **Constant variance.** The spread of the residuals (standard deviation)
+  ranges from `{python} f"{spread.min():.0f}"` years (names
+  `{python} narrowest`) to `{python} f"{spread.max():.0f}"` years (names
+  `{python} widest`), so the
+  constant-variance assumption does not hold: errors are about twice as
+  large in some periods as in others. Part of the pattern is mechanical:
+  no name can have an average birth year after 2025, so a name predicted
+  late cannot turn out much later than predicted (the diagonal edge in
+  Panel A).
+  This does not bias the predictions,
+  but the mean error of `{python} f"{ridge_mae:.0f}"` years is an average
+  over very different levels of precision.
+- **Normality.** The Q–Q plot (Panel B) follows the line closely except in
+  the lower tail, where a few names are predicted far too late (skewness
+  `{python} f"{resid_skew:.2f}"`, excess kurtosis
+  `{python} f"{resid_kurt:.2f}"`; both are 0 for a normal distribution).
+  Normal residuals are needed for classical confidence intervals on the
+  coefficients, which we do not use; our intervals come from the
+  bootstrap, which does not assume normality.
+- **Independence and collinearity.** Both sexes of a spelling are kept in
+  the same set, so the test names are not copies of training names. The
+  `{python} f"{n_features:,}"` n-gram features overlap heavily (*nn*,
+  *nni* and *nnie* carry similar information). This collinearity is the
+  reason for the ridge penalty, which keeps the coefficients stable, but it
+  also means single coefficients in @fig-ridge B should be read as
+  indications, not as separate effects.
+
+This answers the second part of RQ1: **spelling carries real information
+about a name's period**, well beyond its final letter. The model does not
+explain *why* these patterns change, and an error of about
+`{python} f"{ridge_mae:.0f}"` years means the prediction is a rough
+indication of period, not a precise date. One caveat makes the test
+slightly easier than it sounds: close spelling variants such as *Aidan*
+and *Aiden* are different names in the data, so one can be in the training
+set and the other in the test set. "Unseen spellings" therefore does not
+mean unseen *sounds*; grouping variants by pronunciation would be a
+stricter test.
+
+## State profiles: hierarchical clustering
+
+**Aim.** @fig-divergence shows that states became more similar to the
+rest of the country, but not whether they form **regional groups**, or
+whether such groups persist over time. Hierarchical clustering answers
+this by grouping states whose naming profiles are closest to each other.
+
+**Method.** For each decade from the 1920s to the 2010s we build one
+**naming profile** per state: the share of the state's girls given each of
+the decade's 100 most common girls' names, followed by the same for boys
+(each half weighted equally). We measure how different two states are with
+the Jensen–Shannon distance, now computed for every pair of states.
+**Average-linkage hierarchical clustering** starts with each state on its
+own and repeatedly merges the two groups with the smallest average distance
+between their members. The result is a tree (*dendrogram*); cutting it
+gives groups of states.
+
+DC and Hawaii are analysed separately. DC is a city rather than a state,
+and both have very distinctive profiles: Hawaii is among the last three
+areas to join the tree in every decade, and DC is one of the last two from
+the 1970s onwards (@fig-dendrogram shows the 2010s). If they were kept, they would
+form groups of their own and hide the structure among the other states. We
+cluster the remaining 49 states.
+
+**Choosing the number of groups and validation.** For each decade we
+compute the average silhouette score (as in Section 4.1, here on the
+Jensen–Shannon distances) for 2 to 6 groups. We then check (i)
+how faithfully the tree preserves the original distances (*cophenetic
+correlation*, 1 = perfect), (ii) whether a different linkage rule
+(complete linkage, which merges groups by their *largest* distance) gives
+the same groups, (iii) whether the groups persist from one decade to the
+next, and (iv) whether the 2010s groups change when only the top 50 names
+are used. Agreement between two groupings is measured with the adjusted
+Rand index (ARI: 1 = the same groups, 0 = no more agreement than chance).
+
+```{python}
+#| label: hclust
+from scipy.spatial.distance import pdist, squareform
+from scipy.cluster.hierarchy import linkage, fcluster, cophenet, dendrogram
+
+st["decade"] = st["year"] // 10 * 10
+OUTLIERS = ["DC", "HI"]
+
+def state_profiles(decade, n_names=VOCAB, exclude=OUTLIERS):
+    """One row per state: shares of its top girls' names, then top boys' names."""
+    halves = []
+    for sex in ["F", "M"]:
+        rows = st[(st["decade"] == decade) & (st["sex"] == sex) & ~st["state"].isin(exclude)]
+        counts = rows.pivot_table(index="state", columns="name", values="count",
+                                  aggfunc="sum", fill_value=0, observed=True)
+        counts = counts[counts.sum().nlargest(n_names).index]
+        halves.append(counts.div(counts.sum(axis=1), axis=0) / 2)  # each half sums to 0.5
+    return pd.concat(halves, axis=1, keys=["F", "M"])
+
+def js_distances(profiles):
+    return pdist(profiles.to_numpy(), metric=lambda u, v: jensenshannon(u, v, base=2))
+
+K_STATES = 3
+DECADES = range(1920, 2020, 10)  # complete decades
+checks, groups = [], {}
+for decade in DECADES:
+    profiles = state_profiles(decade)
+    dist = js_distances(profiles)
+    tree = linkage(dist, method="average")
+    labels = fcluster(tree, K_STATES, criterion="maxclust")
+    groups[decade] = pd.Series(labels, index=profiles.index)
+    row = {"decade": decade, "cophenetic": cophenet(tree, dist)[0]}
+    for k in range(2, 7):
+        row[f"sil_{k}"] = silhouette_score(squareform(dist), fcluster(tree, k, criterion="maxclust"),
+                                           metric="precomputed")
+    complete = fcluster(linkage(dist, method="complete"), K_STATES, criterion="maxclust")
+    row["ari_complete"] = adjusted_rand_score(labels, complete)
+    checks.append(row)
+checks = pd.DataFrame(checks).set_index("decade")
+checks["ari_previous"] = pd.Series({d: adjusted_rand_score(groups[d - 10], groups[d])
+                                    for d in DECADES if d - 10 in groups})
+top50_2010 = fcluster(linkage(js_distances(state_profiles(2010, n_names=50)), "average"),
+                      K_STATES, criterion="maxclust")
+robust_2010 = adjusted_rand_score(groups[2010], top50_2010)
+sil_cols = [f"sil_{k}" for k in range(2, 7)]
+
+# Describe each group by the familiar regions it contains: a region is listed
+# if at least half of its states fall in the group (regions loosely follow
+# the Census Bureau's; they are used only to name and colour the groups).
+REGIONS = {
+    "South": ["AL", "AR", "FL", "GA", "KY", "LA", "MS", "NC", "OK", "SC", "TN", "VA", "WV"],
+    "Northeast": ["CT", "DE", "MA", "MD", "ME", "NH", "NJ", "NY", "PA", "RI", "VT"],
+    "Southwest": ["AZ", "CA", "NM", "NV", "TX"],
+    "Midwest & West": ["AK", "CO", "IA", "ID", "IL", "IN", "KS", "MI", "MN", "MO", "MT",
+                       "ND", "NE", "OH", "OR", "SD", "UT", "WA", "WI", "WY"],
+}
+def describe(group_labels):
+    names = {}
+    for g in group_labels.unique():
+        members = set(group_labels[group_labels == g].index)
+        parts = [r for r, states in REGIONS.items()
+                 if len(members & set(states)) >= len(states) / 2]
+        names[g] = " + ".join(parts) if parts else "Other"
+    return group_labels.map(names)
+described = {decade: describe(g) for decade, g in groups.items()}
+```
+
+```{python}
+#| label: tbl-hclust
+#| tbl-cap: "Checks on the state clustering (49 states, average linkage). Silhouette: average silhouette score for 2 to 6 groups (higher = better separated). Cophenetic: how well the tree preserves the distances. ARI with complete linkage and with the previous decade: agreement of the three-group cut."
+shown = checks[sil_cols + ["cophenetic", "ari_complete", "ari_previous"]].copy()
+shown = shown.map(lambda v: "–" if pd.isna(v) else f"{v:.2f}")
+shown.columns = ["Sil. k=2", "k=3", "k=4", "k=5", "k=6", "Cophenetic",
+                 "ARI complete linkage", "ARI previous decade"]
+shown.index = [f"{d}s" for d in shown.index]
+Markdown(shown.to_markdown(disable_numparse=True))
+```
+
+**Choosing k.** The silhouette scores are low in every decade
+(`{python} f"{checks[sil_cols].min().min():.2f}"` to
+`{python} f"{checks[sil_cols].max().max():.2f}"`) and change little with
+the number of groups (@tbl-hclust): state naming profiles form a
+**continuum with moderate regional structure**, not sharply separated
+blocks. Since no number of groups stands out, we use three, which keeps
+groups of meaningful size in almost every decade and allows comparison over
+time. The trees preserve the distances fairly well (cophenetic correlation
+`{python} f"{checks['cophenetic'].min():.2f}"`–`{python} f"{checks['cophenetic'].max():.2f}"`),
+but the linkage rule matters: complete linkage gives the same three groups
+in some decades and only partly similar ones in others (ARI
+`{python} f"{checks['ari_complete'].min():.2f}"`–`{python} f"{checks['ari_complete'].max():.2f}"`).
+We therefore interpret only patterns that are visible in several decades.
+In the 1920s, when coverage is poorest, the three-group cut only separates
+Alaska and Nevada from all other states, so that decade says little about
+regional structure.
+
+```{python}
+#| label: fig-dendrogram
+#| fig-cap: "Average-linkage dendrogram of state naming profiles in the 2010s, including DC and Hawaii to show that they join last (Jensen–Shannon distance on the top 100 girls' and boys' names). Leaf colours show the three groups of @fig-state-clusters; DC and Hawaii are shown in grey."
+REGION_COLORS = {
+    "South": "#c0602b", "Northeast": "#2f5f8a", "Southwest": "#d9a33f",
+    "Midwest & West": "#6a9a4a", "Northeast + Southwest": "#5b7fbf",
+    "South + Southwest": "#a0522d", "Northeast + Midwest & West": "#4f8f80",
+    "South + Midwest & West": "#8a5aa0", "Southwest + Midwest & West": "#9c8f3a",
+    "Other": "#bbbbbb",
+}
+# Any other combination gets its own colour, never the grey used for "Other".
+spare = iter(["#7b3f61", "#3f7b6f", "#b07aa1", "#6b6b2f"])
+for labels in described.values():
+    for label in labels.unique():
+        if label not in REGION_COLORS:
+            REGION_COLORS[label] = next(spare)
+full_2010 = state_profiles(2010, exclude=[])
+tree_2010 = linkage(js_distances(full_2010), method="average")
+fig, ax = plt.subplots(figsize=(11, 4))
+dendrogram(tree_2010, labels=list(full_2010.index), ax=ax, color_threshold=0,
+           above_threshold_color="#888888", leaf_font_size=8.5)
+for tick in ax.get_xticklabels():
+    state = tick.get_text()
+    tick.set_color(REGION_COLORS.get(described[2010].get(state, "Other"), "#bbbbbb"))
+    tick.set_fontweight("bold")
+ax.set(ylabel="Jensen–Shannon distance")
+ax.grid(axis="x", visible=False)
+plt.show()
+```
+
+```{python}
+#| label: fig-state-clusters
+#| fig-cap: "Three groups of states with similar naming profiles in four decades (average-linkage hierarchical clustering of 49 states). Each group is named after the familiar regions that have at least half of their states in it, so a group named 'South + Midwest & West' really contains both. DC and Hawaii (outlined) are analysed separately."
+fig, axes = plt.subplots(2, 2, figsize=(11, 7.4))
+shown_labels = set()
+for ax, decade in zip(axes.flat, [1930, 1960, 1990, 2010]):
+    for state, (row, col) in TILES.items():
+        if state in OUTLIERS:
+            ax.add_patch(plt.Rectangle((col, -row), 0.92, 0.92, fill=False, ec="#999999", lw=1))
+            ax.text(col + 0.46, -row + 0.46, state, ha="center", va="center", fontsize=7, color="#777777")
+            continue
+        label = described[decade][state]
+        shown_labels.add(label)
+        ax.add_patch(plt.Rectangle((col, -row), 0.92, 0.92, color=REGION_COLORS.get(label, "#bbbbbb")))
+        ax.text(col + 0.46, -row + 0.46, state, ha="center", va="center", fontsize=7, color="white")
+    ax.set(xlim=(-0.1, 12), ylim=(-7.1, 1), title=f"{decade}s")
+    ax.axis("off")
+legend_labels = [l for l in REGION_COLORS if l in shown_labels]
+fig.legend([plt.Rectangle((0, 0), 1, 1, color=REGION_COLORS[l]) for l in legend_labels],
+           legend_labels, loc="lower center", ncol=4, fontsize=9)
+fig.tight_layout(rect=(0, 0.08, 1, 1))
+plt.show()
+```
+
+```{python}
+#| label: hclust-facts
+core_south = ["AL", "AR", "GA", "KY", "LA", "MS", "NC", "SC", "TN"]
+south_together = all(groups[d][core_south].nunique() == 1 for d in DECADES)
+south_alone = [d for d in DECADES if described[d][core_south[0]] == "South"]
+```
+
+**Results.** Three patterns recur across decades (@fig-state-clusters):
+
+- **The South holds together.** The core southern states (AL, AR, GA, KY,
+  LA, MS, NC, SC, TN) fall in the same group in every decade from the 1920s
+  to the 2010s (`{python} "confirmed for all" if south_together else "not in all"`
+  ten decades; in the 1920s trivially, since almost all states form one
+  group). In `{python} len(south_alone)` of the ten decades this group
+  is essentially the South alone; in the others it is merged with
+  neighbouring regions, such as the Southwest in the 1930s and 1940s or
+  the Midwest and West in the 1990s.
+- **The Northeast and the Southwest change partners.** In the 1930s and
+  1940s the Northeast is grouped with the Midwest and West, and Arizona, New Mexico
+  and Texas with the South. In the 2010s the Northeast and the Southwest
+  form one group, together with Florida and Virginia.
+- **In the 2010s the main division is between this Northeast–Southwest
+  group and the rest.** In the 2010s dendrogram (@fig-dendrogram), DC is
+  the last area to join the tree and Hawaii joins only at a high distance;
+  among the 49 states, the
+  first split separates the Northeast, California, Arizona, New Mexico,
+  Nevada, Texas, Florida and Virginia from the other states, which then
+  split into the South and the Midwest and West (including northern New
+  England).
+
+The groups change considerably from decade to decade (median ARI with the
+previous decade `{python} f"{checks['ari_previous'].median():.2f}"`), but
+the 2010s grouping is robust to the length of the name list (ARI between
+the top-100 and top-50 versions =
+`{python} f"{robust_2010:.2f}"`). This answers the second part of RQ2:
+**states became more similar overall, but they still show a moderate
+regional structure**, in which the core of the South has stayed together
+for a century while other regions changed partners. Regional history,
+migration and the composition of each state's population are likely
+explanations, but our data cannot test them.
+
+**Assumptions.** Unlike k-means, hierarchical clustering makes no
+assumption about the shape or size of the groups and works directly on the
+distances. Its main risk is that the tree distorts these distances or
+depends on the linkage rule, which is why we report the cophenetic
+correlation and the comparison with complete linkage (@tbl-hclust).
+
+**Limitations.** The regional structure is moderate (low silhouette
+scores), the number of groups is a judgement call, and some decades depend on
+the linkage rule. The distances still depend somewhat on state size, and
+the clusters describe published names only.
+
+## Name–sex shifts: test, sensitivity and trajectory clustering {#sec-rq3-analysis}
+
+**Aim.** @sec-rq3-stability shows that large shifts go mostly from boys to
+girls (`{python} len(m2f)` against `{python} len(f2m)`). We test whether
+this imbalance could be due to chance, whether it depends on our
+thresholds, and, as planned in the proposal, whether names fall into
+recognisable **female-share trajectories** over time.
+
+**Method.**
+
+- **Test.** If shifts were equally likely in both directions, the number of
+  male-to-female shifts among all large shifts would follow a binomial
+  distribution with probability 0.5. A two-sided *binomial test* gives the
+  probability of an imbalance at least as large as the one observed.
+- **Sensitivity.** We repeat the classification with three minimum sizes
+  (500, 1,000 or 2,000 babies in each period) and three definitions of a
+  large shift (from below 20% to above 80% female, 30% → 70% as in the main
+  analysis, or 40% → 60%).
+- **Trajectory clustering.** For every name with at least 500 babies in
+  each decade from the 1950s to the 2010s, we compute its female share in
+  each of these seven decades, and cluster these seven-number trajectories
+  with k-means. Unlike the endpoint comparison, this uses the whole path
+  and needs no threshold for what counts as a shift.
+
+```{python}
+#| label: rq3-analysis
+from scipy.stats import binomtest
+
+n_shifts = len(m2f) + len(f2m)
+binom_p = binomtest(len(m2f), n_shifts, 0.5).pvalue
+
+def count_shifts(min_babies, low, high):
+    first = (decades[decades["total"] >= min_babies].sort_values(["name", "decade"])
+             .drop_duplicates("name").set_index("name"))
+    recent = fm[fm["year"].between(2016, 2025)].groupby("name")[["F", "total"]].sum()
+    recent = recent[recent["total"] >= min_babies]
+    pair = pd.DataFrame({"then": first["F"] / first["total"],
+                         "now": recent["F"] / recent["total"]}).dropna()
+    to_f = ((pair["then"] < low) & (pair["now"] > high)).sum()
+    to_m = ((pair["then"] > high) & (pair["now"] < low)).sum()
+    return len(pair), to_f, to_m
+
+grid = []
+for min_babies in [500, 1000, 2000]:
+    for low, high in [(0.2, 0.8), (0.3, 0.7), (0.4, 0.6)]:
+        n, to_f, to_m = count_shifts(min_babies, low, high)
+        grid.append({"Minimum babies per period": f"{min_babies:,}",
+                     "Large shift": f"{low:.0%} → {high:.0%}",
+                     "Names": f"{n:,}", "Male → female": to_f, "Female → male": to_m,
+                     "p-value": binomtest(to_f, to_f + to_m, 0.5).pvalue if to_f + to_m else np.nan})
+grid = pd.DataFrame(grid)
+always_more_to_f = (grid["Male → female"] > grid["Female → male"]).all()
+
+# Female-share trajectories by decade, 1950s–2010s.
+by_decade = (fm[fm["decade"].between(1950, 2010)]
+             .groupby(["name", "decade"])[["F", "total"]].sum())
+by_decade = by_decade[by_decade["total"] >= 500]
+paths = (by_decade["F"] / by_decade["total"]).unstack("decade").dropna()
+path_scores = {k: silhouette_score(paths, KMeans(n_clusters=k, n_init=20, random_state=2026)
+                                   .fit_predict(paths)) for k in range(2, 7)}
+path_model = KMeans(n_clusters=4, n_init=20, random_state=2026).fit(paths)
+
+# Name the four clusters by their path: start and end female share.
+cent = pd.DataFrame(path_model.cluster_centers_, columns=paths.columns)
+start, end = cent.iloc[:, 0], cent.iloc[:, -1]
+path_names = {}
+for c in cent.index:
+    if start[c] > 0.9 and end[c] > 0.9:
+        path_names[c] = "Stable female"
+    elif start[c] < 0.1 and end[c] < 0.1:
+        path_names[c] = "Stable male"
+    elif end[c] > start[c]:
+        path_names[c] = "Towards female"
+    else:
+        path_names[c] = "Towards male"
+paths["path"] = [path_names[c] for c in path_model.labels_]
+all_time = fm.groupby("name")["total"].sum()
+path_table = pd.DataFrame({
+    "Names": paths["path"].value_counts(),
+    "Female share 1950s": paths.groupby("path")[1950].mean(),
+    "Female share 2010s": paths.groupby("path")[2010].mean(),
+    "Examples": {p: ", ".join(all_time.loc[paths.index[paths["path"] == p]].nlargest(5).index)
+                 for p in paths["path"].unique()},
+}).reindex(["Stable male", "Stable female", "Towards female", "Towards male"])
+```
+
+```{python}
+#| label: tbl-rq3-sensitivity
+#| tbl-cap: "Sensitivity of the name–sex shift counts to the minimum number of babies and to the definition of a large shift (female share below the first value in the first period and above the second value in 2016–2025, or the reverse). The main analysis uses 1,000 babies and 30% → 70%. p-value: two-sided binomial test of equal probability in both directions."
+shown = grid.copy()
+shown["p-value"] = shown["p-value"].map(lambda p: "<0.001" if p < 0.001 else f"{p:.3f}")
+Markdown(shown.to_markdown(index=False))
+```
+
+**Results: asymmetry.** In the main analysis, the probability of an
+imbalance as large as `{python} len(m2f)` against `{python} len(f2m)` if
+both directions were equally likely is
+p = `{python} f"{binom_p:.1e}"`. The imbalance is not due to chance, and
+it does not depend on our thresholds: male-to-female shifts outnumber
+female-to-male shifts in
+`{python} "all nine" if always_more_to_f else "most"` combinations of
+@tbl-rq3-sensitivity, and the difference is statistically significant in
+all of them (p ≤ `{python} f"{grid['p-value'].max():.3f}"`).
+
+```{python}
+#| label: tbl-rq3-paths
+#| tbl-cap: "Four female-share trajectories, 1950s–2010s (k-means, k = 4), for names with at least 500 babies in every decade. Female shares are cluster averages; examples are the most common names in each cluster."
+shown = path_table.reset_index(names="Trajectory")
+for col in ["Female share 1950s", "Female share 2010s"]:
+    shown[col] = shown[col].map("{:.0%}".format)
+Markdown(shown.to_markdown(index=False))
+```
+
+**Results: trajectories.** Of the `{python} f"{len(paths):,}"` names in
+use throughout 1950–2019, almost all keep a stable association
+(@tbl-rq3-paths). The silhouette score is very high for every k
+(`{python} f"{min(path_scores.values()):.2f}"`–`{python} f"{max(path_scores.values()):.2f}"`)
+because the two stable groups dominate; we choose k = 4, the smallest
+number that separates movements in the two directions. The result adds a
+nuance to the endpoint comparison: **names drift towards boys about as
+often as towards girls**
+(`{python} int(path_table.loc["Towards male", "Names"])` against
+`{python} int(path_table.loc["Towards female", "Names"])` names), but the
+drifts differ in where they start. Names moving towards girls (*Taylor*,
+*Morgan*, *Riley*) start predominantly male
+(`{python} f"{path_table.loc['Towards female', 'Female share 1950s']:.0%}"`
+female on average in the 1950s) and end predominantly female
+(`{python} f"{path_table.loc['Towards female', 'Female share 2010s']:.0%}"`).
+Names moving towards boys (*Jean*, *Lee*, *Marion*) start mixed
+(`{python} f"{path_table.loc['Towards male', 'Female share 1950s']:.0%}"`
+female) and become more male
+(`{python} f"{path_table.loc['Towards male', 'Female share 2010s']:.0%}"`),
+so they rarely count as complete switches from girls to boys. Both views from the literature therefore have
+support: complete switches are asymmetric, as Lieberson et al. (2000)
+argued, while moderate movement happens in both directions and many
+mixed names persist, as Seguin et al. (2021) found.
+
+**Limitations.** The binomial test assumes that names shift independently,
+although similar names (*Jessie* and *Jesse*) may shift together; with
+fewer independent cases the p-value would be larger, but even halving the
+number of shifts would leave a clear imbalance. In the trajectory
+clustering the groups are very unequal in size, which k-means handles
+poorly: the two small groups should be read as a summary of the names
+that move, not as precisely defined types. The trajectory
+clustering only covers names in use in every decade since the 1950s, so
+it leaves out newer names.
+
+# Conclusion
+
+## Main findings
+
+We set out to describe how American first names vary with time, place
+and recorded sex, using more than a century of Social Security data.
+
+**Time (RQ1).** Naming has become far more diverse: the ten most common
+names now account for about one baby in ten, against 28% of girls and 36%
+of boys in 1950. Popular names follow a small number of recognisable life
+cycles: k-means clustering separates *classics*, *fads* and names that
+*rise quickly and fade slowly*, and the share of classics among popular names fell
+from `{python} f"{shape_by_era.iloc[0]['Classic']:.0%}"` (peaks in
+1900–24) to `{python} f"{shape_by_era.iloc[-1]['Classic']:.0%}"`
+(1975–2005), while fads became much more common; this holds for every
+selection of names we tried. Together with the falling concentration, this
+fits the shift towards less common names described by Twenge et al. (2010)
+and the finding of Berger and Le Mens (2009) that quickly adopted names
+are quickly abandoned. Spelling also carries information about
+period: ridge regression on character n-grams predicts when an unseen name
+was popular with a mean error of `{python} f"{ridge_mae:.0f}"` years,
+against `{python} f"{scores['MAE (years)'].iloc[1]:.0f}"` years when using
+only sex and the final letter.
+
+**Place (RQ2).** States have converged: after correcting for state size,
+their distance from the rest of the country fell by about
+`{python} f"{1 - div_median.loc[1985] / div_median.loc[1940]:.0%}"`
+between 1940 and 1985 and has drifted lower since. Convergence has not
+erased geography, however. Each state still has names that are several
+times more common there than elsewhere, and hierarchical clustering finds
+a moderate regional structure: the core South has stayed together for a
+century, while the Northeast and the Southwest changed partners and, in
+the 2010s, formed one group set apart from the rest of the country. This is
+consistent with the shift from a north–south to a coast–centre division
+reported by Barucca et al. (2015), with the South as the most persistent
+region in our data.
+
+**Sex (RQ3).** Most common names keep a stable association with one sex:
+`{python} f"{stable.mean():.0%}"` of the eligible names stay predominantly
+male or female between their first common decade and 2016–2025. Complete
+switches go almost always from boys to girls (`{python} len(m2f)` against
+`{python} len(f2m)`, p < 0.001, under every threshold tested), in line
+with Lieberson et al. (2000). Yet names drift towards boys about as often
+as towards girls, starting from mixed use, and gender-mixed names now
+account for a record share of babies, consistent with the persistence of
+gender-mixed names described by Seguin et al. (2021): both views hold, for
+different groups of names.
+
+## What this means for using names as data
+
+Names are often used to guess a person's sex or age in surveys and
+customer databases. Our results suggest doing so only with care. A name's
+spelling indicates its period with an error of more than a decade, and
+recent names have shorter life cycles, so age guesses based on names are
+rough and becoming less precise. Sex guesses remain reliable for most
+names but not for the growing share of gender-mixed names, and a name's
+association can change over a generation. Regional differences mean the
+same name can also carry different information in different states.
+
+## Limitations and future work
+
+The data contain only published counts (at least five babies), so rare
+names are understated, especially in small states and early years. Our
+results describe aggregate patterns; they do not reveal why parents choose
+names, and no individual's sex or identity can be inferred from them.
+Several choices involve judgement (the number of clusters, the
+popularity and count thresholds, the size of the name lists); we tested
+the most important alternatives, and the main conclusions held, but other
+choices could change the details. Future work could add Census data on
+population composition to explain the regional groups, use a richer
+spelling model (for example, phonetic features), and revisit the
+prediction of sex shifts with a larger set of names or a longer time span.
+
+# References {.unnumbered}
+
+- Barucca, P., Rocchi, J., Marinari, E., Parisi, G., & Ricci-Tersenghi, F. (2015).
+  [Cross-correlations of American baby names](https://doi.org/10.1073/pnas.1507143112).
+  *Proceedings of the National Academy of Sciences, 112*(26), 7943–7947.
+- Berger, J., & Le Mens, G. (2009).
+  [How adoption speed affects the abandonment of cultural tastes](https://doi.org/10.1073/pnas.0812647106).
+  *Proceedings of the National Academy of Sciences, 106*(20), 8146–8150.
+- Freudiger, E. (n.d.).
+  [Course project template](https://github.com/Elwin-Freudiger/project-template).
+  Accessed 11 November 2026.
+- Hahn, M. W., & Bentley, R. A. (2003).
+  [Drift as a mechanism for cultural change: An example from baby names](https://doi.org/10.1098/rsbl.2003.0045).
+  *Proceedings of the Royal Society B, 270*(Suppl. 1), S120–S123.
+- Hoerl, A. E., & Kennard, R. W. (1970).
+  [Ridge regression: Biased estimation for nonorthogonal problems](https://doi.org/10.1080/00401706.1970.10488634).
+  *Technometrics, 12*(1), 55–67.
+- Hubert, L., & Arabie, P. (1985).
+  [Comparing partitions](https://doi.org/10.1007/BF01908075).
+  *Journal of Classification, 2*, 193–218. (Adjusted Rand index.)
+- Lieberson, S., Dumais, S., & Baumann, S. (2000).
+  [The instability of androgynous names: The symbolic maintenance of gender boundaries](https://doi.org/10.1086/210431).
+  *American Journal of Sociology, 105*(5), 1249–1287.
+- Lin, J. (1991).
+  [Divergence measures based on the Shannon entropy](https://doi.org/10.1109/18.61115).
+  *IEEE Transactions on Information Theory, 37*(1), 145–151. (Jensen–Shannon divergence.)
+- MacQueen, J. (1967). Some methods for classification and analysis of
+  multivariate observations. *Proceedings of the Fifth Berkeley Symposium
+  on Mathematical Statistics and Probability, 1*, 281–297. (k-means.)
+- Pedregosa, F., et al. (2011).
+  [Scikit-learn: Machine learning in Python](https://jmlr.org/papers/v12/pedregosa11a.html).
+  *Journal of Machine Learning Research, 12*, 2825–2830.
+- Rousseeuw, P. J. (1987).
+  [Silhouettes: A graphical aid to the interpretation and validation of cluster analysis](https://doi.org/10.1016/0377-0427(87)90125-7).
+  *Journal of Computational and Applied Mathematics, 20*, 53–65.
+- Seguin, C., Julien, C., & Zhang, Y. (2021).
+  [The stability of androgynous names: Dynamics of gendered naming practices in the United States 1880–2016](https://doi.org/10.1016/j.poetic.2020.101501).
+  *Poetics, 85*, 101501.
+- Twenge, J. M., Abebe, E. M., & Campbell, W. K. (2010). Fitting in or
+  standing out: Trends in American parents' choices for children's names,
+  1880–2007. *Social Psychological and Personality Science, 1*(1), 19–25.
+- Tzioumis, K. (2018).
+  [Demographic aspects of first names](https://doi.org/10.1038/sdata.2018.25).
+  *Scientific Data, 5*, 180025.
+- US Social Security Administration.
+  [Background information for popular names](https://www.ssa.gov/oact/babynames/background.html).
+  Accessed 16 November 2026.
+- US Social Security Administration.
+  [Beyond the top 1000 names](https://www.ssa.gov/oact/babynames/limits.html).
+  Accessed 16 November 2026.
+- Virtanen, P., et al. (2020).
+  [SciPy 1.0: Fundamental algorithms for scientific computing in Python](https://doi.org/10.1038/s41592-019-0686-2).
+  *Nature Methods, 17*, 261–272. (Hierarchical clustering, statistical tests.)
+
+```{python}
+#| label: abstract-check
+#| include: false
+# The abstract is plain text (Quarto cannot run code there), so check that
+# its numbers still match the analysis; rendering fails if they drift.
+abstract_numbers = {
+    "series in k-means": (len(series), 815),
+    "classics 1900-24 (%)": (round(100 * shape_by_era.iloc[0]["Classic"]), 82),
+    "classics 1975-2005 (%)": (round(100 * shape_by_era.iloc[-1]["Classic"]), 20),
+    "ridge MAE (years)": (round(ridge_mae), 14),
+    "final-letter baseline MAE (years)": (round(scores["MAE (years)"].iloc[1]), 21),
+    "adjusted convergence 1940-85 (%)": (round(100 * (1 - div_median.loc[1985] / div_median.loc[1940])), 43),
+    "top-ten share 1950 girls (%)": (round(100 * med.loc[1950, "F"]), 28),
+    "top-ten share 1950 boys (%)": (round(100 * med.loc[1950, "M"]), 36),
+    "male to female": (len(m2f), 28),
+    "female to male": (len(f2m), 2),
+}
+for label, (computed, written) in abstract_numbers.items():
+    assert computed == written, f"Abstract out of date: {label} is {computed}, not {written}"
+assert binom_p < 0.001, "'p < 0.001' no longer holds"
+assert shared_share.idxmax() >= 2016, "'record share' of gender-mixed names no longer recent"
+```
+
+# Reproducibility {.unnumbered}
+
+::: {.content-visible when-format="html"}
+All code is included in this report: click **Show code** above any table or
+figure, or use the **Code** menu at the top of the page to view the full
+source.
+:::
+
+::: {.content-visible unless-format="html"}
+This PDF hides the code. The full code is in the Quarto source
+`final_AJ.qmd`, and is shown next to every table and figure in the HTML
+version of this report, `final_AJ.html`.
+:::
+
+The analysis uses scikit-learn (Pedregosa et al., 2011) and SciPy
+(Virtanen et al., 2020), and the report follows the course project
+template (Freudiger, n.d.). To reproduce the report:
+
+1. Download the SSA files into `data/raw/` as described in the
+   [repository README](https://github.com/TheEternalFool/group_project_dsfm).
+2. Run `notebooks/01_state_preparation.ipynb` to create the prepared tables.
+3. With Python 3.12 and `requirements.txt` installed, render this file:
+   `quarto render reports/final_AJ/final_AJ.qmd`.
+
+# Appendix: data preparation code {.appendix}
+
+The prepared tables used by this report are created by
+`notebooks/01_state_preparation.ipynb`. Its code is reproduced below so
+that the whole pipeline can be read from this page; it is shown, not run,
+when the report is rendered.
+
+```{python}
+#| label: preparation-code
+#| eval: false
+#| echo: true
+#| code-summary: "Show the data preparation code"
+from pathlib import Path
+
+import pandas as pd
+from IPython.display import display
+
+ROOT = Path('..')
+RAW = ROOT / 'data/raw/state'
+NATIONAL_RAW = ROOT / 'data/raw/national'
+OUT = ROOT / 'data/processed'
+
+COLUMNS = ['state', 'sex', 'year', 'name', 'count']
+KEY = ['state', 'sex', 'year', 'name']
+GROUP = ['state', 'sex', 'year']
+pd.set_option('display.max_rows', 15)
+pd.set_option('display.max_columns', 12)
+
+paths = sorted(RAW.glob('*.TXT'))
+dtypes = {'state': 'string', 'sex': 'string', 'year': 'int32',
+          'name': 'string', 'count': 'int64'}
+data = pd.concat(
+    [pd.read_csv(path, header=None, names=COLUMNS, dtype=dtypes,
+                 keep_default_na=False) for path in paths],
+    ignore_index=True
+)
+# Categories save memory for repeated labels without changing their values.
+data = data.astype({'state': 'category', 'sex': 'category'})
+print(f'{len(paths)} files | {len(data):,} records | '
+      f'{data["state"].nunique()} states/DC | '
+      f'{data["year"].min()}–{data["year"].max()}')
+display(data.head(3))
+
+#Checking on missing values, blank text fields, duplicate keys, invalid sex codes, counts below 5, and years outside the range 1910–2025
+state_quality = pd.Series({
+    'Missing field values': data.isna().sum().sum(),
+    'Blank text fields': sum(data[c].astype('string').str.strip().eq('').sum()
+                             for c in ['state', 'sex', 'name']),
+    'Excess duplicate-key rows': data.duplicated(KEY).sum(),
+    'Invalid recorded-sex codes': (~data['sex'].isin(['F', 'M'])).sum(),
+    'Counts below 5': data['count'].lt(5).sum(),
+    'Years outside 1910–2025': (~data['year'].between(1910, 2025)).sum(),
+}, name='Records or values')
+display(state_quality.to_frame())
+
+# Summarise the published data for each state, recorded sex, and birth year.
+# 'records' counts the distinct names published in each group. 'published_count'
+# sums their counts. This helps spot groups with sparse data, especially in early years.
+coverage = data.groupby(GROUP, observed=True).agg(
+    records=('name', 'size'), published_count=('count', 'sum')
+)
+print(f'{data["year"].nunique()} observed years | '
+      f'{len(coverage):,} state–sex–year groups | '
+      f'{data["count"].sum():,} published counts')
+display(coverage.head())
+
+# Identify names that are placeholders or unusual, including whitespace, short length, nonalphabetic characters, and placeholder-like labels.
+names = data['name']
+placeholder_labels = {'baby', 'babyboy', 'babygirl', 'unknown', 'unnamed', 'infant'}
+placeholder = names.str.lower().isin(placeholder_labels)
+state_name_review = pd.Series({
+    'Surrounding whitespace': names.ne(names.str.strip()).sum(),
+    'Fewer than two characters': names.str.len().lt(2).sum(),
+    'Nonalphabetic spelling': (~names.str.fullmatch(r'[A-Za-z]+', na=False)).sum(),
+    'Placeholder-like label': placeholder.sum(),
+}, name='Records')
+display(state_name_review.to_frame())
+display(data.loc[placeholder].groupby('name').agg(
+    records=('count', 'size'), published_count=('count', 'sum')
+).sort_values('published_count', ascending=False))
+display(data['count'].describe(percentiles=[0.5, 0.95, 0.99]).to_frame())
+display(data.nlargest(5, 'count')[COLUMNS])
+
+# Sort by state, sex, year, count descending and name ascending. Add the derived fields. Ranks are computed within each state × sex × year group.
+prepared = data.sort_values(
+    GROUP + ['count', 'name'], ascending=[True, True, True, False, True]
+).copy()
+prepared['decade'] = (prepared['year'] // 10 * 10).astype('int16')
+prepared['name_length'] = prepared['name'].str.len().astype('int16')
+groups = prepared.groupby(GROUP, observed=True, sort=False)
+# Each denominator contains published counts from the same state, sex and year.
+prepared['published_share'] = prepared['count'] / groups['count'].transform('sum')
+prepared['rank'] = (groups.cumcount() + 1).astype('int32')
+display(prepared.head(5))
+
+prepared.to_csv(
+    OUT / 'state_names.csv.gz', index=False,
+    compression={'method': 'gzip', 'compresslevel': 1}
+)
+print(f'Saved {len(prepared):,} records to data/processed/state_names.csv.gz')
+
+national_paths = sorted(NATIONAL_RAW.rglob('yob*.txt'))
+NATIONAL_COLUMNS = ['year', 'sex', 'name', 'count']
+NATIONAL_KEY = ['year', 'sex', 'name']
+NATIONAL_GROUP = ['sex', 'year']
+national_frames = []
+for path in national_paths:
+    frame = pd.read_csv(
+        path, header=None, names=['name', 'sex', 'count'],
+        dtype={'name': 'string', 'sex': 'string', 'count': 'int64'},
+        keep_default_na=False
+    )
+    frame['year'] = int(path.stem[3:])
+    national_frames.append(frame[NATIONAL_COLUMNS])
+national = pd.concat(national_frames, ignore_index=True)
+national = national.astype({'year': 'int32', 'sex': 'category'})
+del national_frames, frame
+print(f'{len(national_paths)} files | {len(national):,} records | '
+      f'{national["year"].min()}–{national["year"].max()}')
+display(national.head(3))
+
+national_quality = pd.Series({
+    'Missing field values': national.isna().sum().sum(),
+    'Blank text fields': sum(national[c].astype('string').str.strip().eq('').sum()
+                             for c in ['sex', 'name']),
+    'Excess duplicate-key rows': national.duplicated(NATIONAL_KEY).sum(),
+    'Invalid recorded-sex codes': (~national['sex'].isin(['F', 'M'])).sum(),
+    'Counts below 5': national['count'].lt(5).sum(),
+    'Years outside 1880–2025': (~national['year'].between(1880, 2025)).sum(),
+}, name='Records or values')
+display(national_quality.to_frame())
+national_coverage = national.groupby(NATIONAL_GROUP, observed=True).agg(
+    records=('name', 'size'), published_count=('count', 'sum')
+)
+print(f'{national["year"].nunique()} observed years | '
+      f'{len(national_coverage):,} sex–year groups | '
+      f'{national["count"].sum():,} published counts')
+
+national_names = national['name']
+national_name_review = pd.Series({
+    'Surrounding whitespace': national_names.ne(national_names.str.strip()).sum(),
+    'Length outside README range 2–15': (~national_names.str.len().between(2, 15)).sum(),
+    'Nonalphabetic spelling': (~national_names.str.fullmatch(r'[A-Za-z]+', na=False)).sum(),
+    'Placeholder-like label': national_names.str.lower().isin(placeholder_labels).sum(),
+}, name='Records')
+display(national_name_review.to_frame())
+display(national.nlargest(5, 'count')[NATIONAL_COLUMNS])
+
+national_prepared = national.sort_values(
+    NATIONAL_GROUP + ['count', 'name'], ascending=[True, True, False, True]
+).copy()
+national_prepared['decade'] = (national_prepared['year'] // 10 * 10).astype('int16')
+national_prepared['name_length'] = national_prepared['name'].str.len().astype('int16')
+national_groups = national_prepared.groupby(NATIONAL_GROUP, observed=True, sort=False)
+national_prepared['published_share'] = national_prepared['count'] / national_groups['count'].transform('sum')
+national_prepared['rank'] = (national_groups.cumcount() + 1).astype('int32')
+
+national_prepared.to_csv(
+    OUT / 'national_names.csv.gz', index=False,
+    compression={'method': 'gzip', 'compresslevel': 1}
+)
+print(f'Saved {len(national_prepared):,} records to data/processed/national_names.csv.gz')
+display(national_prepared.head(5))
+
+# The SSA suppresses state counts below five for each name, recorded sex, and year.
+# Those births can still contribute to the national count, so the sum of
+# published state counts can be lower than the published national total.
+pooled_state = coverage.groupby(['sex', 'year'], observed=True)['published_count'].sum()
+comparison = pooled_state.rename('pooled_state_published_count').reset_index().merge(
+    national_coverage['published_count'].rename('national_published_count').reset_index(),
+    on=['sex', 'year'], how='inner'
+).sort_values(['sex', 'year'])
+comparison['national_minus_pooled_state'] = (
+    comparison['national_published_count'] - comparison['pooled_state_published_count']
+)
+comparison['pooled_state_to_national_ratio'] = (
+    comparison['pooled_state_published_count'] / comparison['national_published_count']
+)
+
+table_dir = ROOT / 'reports/update_AJ/tables'
+comparison.to_csv(table_dir / 'national_state_coverage.csv', index=False)
+print(f'{len(comparison)} matching sex–year groups, '
+      f'{comparison["year"].min()}–{comparison["year"].max()}')
+display(comparison.loc[comparison['year'].isin([1910, 1950, 2025])])
+display(comparison['pooled_state_to_national_ratio'].agg(['min', 'max']).to_frame(name='Ratio'))
+```
+
