@@ -27,3 +27,6 @@ Thumbs.db
 /reports/.quarto/
 /reports/*/.quarto/
 /reports/*/*_files/
+
+# Presenter script (kept local)
+/reports/presentation/speech_script.md

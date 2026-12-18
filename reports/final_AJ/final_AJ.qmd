@@ -233,10 +233,13 @@ n_states = st["state"].nunique()
 n_nat_files = nat["year"].nunique()
 ```
 
-The data come from the US Social Security Administration (SSA)
-[national](https://www.ssa.gov/oact/babynames/names.zip) and
-[state](https://www.ssa.gov/oact/babynames/state/namesbystate.zip) baby-name
-files. The national data are `{python} n_nat_files` yearly files covering
+The data come from the US Social Security Administration (SSA) baby-name
+files, downloaded from:
+
+- national data: <https://www.ssa.gov/oact/babynames/names.zip>
+- state data: <https://www.ssa.gov/oact/babynames/state/namesbystate.zip>
+
+ The national data are `{python} n_nat_files` yearly files covering
 `{python} nat_years[0]`–`{python} nat_years[1]`; the state data are
 `{python} n_states` files (50 states and DC) covering
 `{python} st_years[0]`–`{python} st_years[1]`.
@@ -251,8 +254,8 @@ SSA builds these statistics from Social Security card applications.
 Coverage is incomplete before 1937, spellings are kept exactly as recorded
 (so *Aiden* and *Aidan* are different names) and, for privacy, a name is only
 published when it has **at least five** babies in that year (and state).
-These data are therefore not a complete birth census; see the
-[SSA background notes](https://www.ssa.gov/oact/babynames/background.html).
+These data are therefore not a complete birth census; see the SSA
+background notes (<https://www.ssa.gov/oact/babynames/background.html>).
 
 ## Variables
 
@@ -1787,6 +1790,39 @@ support: complete switches are asymmetric, as Lieberson et al. (2000)
 argued, while moderate movement happens in both directions and many
 mixed names persist, as Seguin et al. (2021) found.
 
+```{python}
+#| label: rq3-immigration
+# Girls and boys named Jean and Angel per decade (national data).
+by_dec = fm[fm["name"].isin(["Jean", "Angel"])].groupby(["name", "decade"])[["F", "M"]].sum()
+angel_m_1950, angel_m_2000 = by_dec.loc[("Angel", 1950), "M"], by_dec.loc[("Angel", 2000), "M"]
+jean_f_1930, jean_f_2010 = by_dec.loc[("Jean", 1930), "F"], by_dec.loc[("Jean", 2010), "F"]
+jean_m_range = by_dec.loc["Jean"].loc[1930:2010, "M"]
+# Where were boys named Angel born in 1950–1969? The three largest states.
+angel_states = (st[(st["name"] == "Angel") & (st["sex"] == "M") & st["year"].between(1950, 1969)]
+                .groupby("state", observed=True)["count"].sum().nlargest(3).index.tolist())
+STATE_NAMES = {"NY": "New York", "CA": "California", "TX": "Texas", "NJ": "New Jersey",
+               "IL": "Illinois", "AZ": "Arizona", "FL": "Florida"}
+angel_states = [STATE_NAMES.get(s, s) for s in angel_states]
+```
+
+**An alternative explanation: who is choosing the names.** A drift
+towards boys need not mean that parents changed how they see a name; it
+can also come from changes in *which* parents use it, for example through
+immigration. *Angel* is a common boys' name in Spanish (*Ángel*). Its
+number of boys rose from `{python} f"{angel_m_1950:,}"` in the 1950s to
+`{python} f"{angel_m_2000:,}"` in the 2000s, and in 1950–69 boys named
+Angel were born mostly in `{python} ", ".join(angel_states[:2])` and
+`{python} angel_states[2]`, which fits the growth of the Hispanic
+population. *Jean* is a boys' name in French. Its shift comes mainly from
+girls abandoning it (`{python} f"{jean_f_1930:,}"` girls in the 1930s,
+`{python} f"{jean_f_2010:,}"` in the 2010s), while the number of boys
+stayed between `{python} f"{jean_m_range.min():,}"` and
+`{python} f"{jean_m_range.max():,}"` per decade; immigrant families who
+use it as a boys' name may be part of this stable base. The SSA data do
+not record parents' origin, so we cannot test this explanation, but it
+means that a name's sex association can change without any individual
+family changing its view.
+
 **Limitations.** The binomial test assumes that names shift independently,
 although similar names (*Jessie* and *Jesse*) may shift together; with
 fewer independent cases the p-value would be larger, but even halving the
@@ -1840,7 +1876,8 @@ male or female between their first common decade and 2016–2025. Complete
 switches go almost always from boys to girls (`{python} len(m2f)` against
 `{python} len(f2m)`, p < 0.001, under every threshold tested), in line
 with Lieberson et al. (2000). Yet names drift towards boys about as often
-as towards girls, starting from mixed use, and gender-mixed names now
+as towards girls, starting from mixed use (possibly helped by immigration,
+for names such as *Angel* that are male in other languages), and gender-mixed names now
 account for a record share of babies, consistent with the persistence of
 gender-mixed names described by Seguin et al. (2021): both views hold, for
 different groups of names.
@@ -1849,9 +1886,12 @@ different groups of names.
 
 Names are often used to guess a person's sex or age in surveys and
 customer databases. Our results suggest doing so only with care. A name's
-spelling indicates its period with an error of more than a decade, and
-recent names have shorter life cycles, so age guesses based on names are
-rough and becoming less precise. Sex guesses remain reliable for most
+spelling indicates its period with an error of more than a decade. A name
+itself is more informative: recent names have shorter life cycles, so a
+fad name points to a narrow range of birth years, whereas a classic such as
+*Mary* or *James* was given for generations and says little about age. Age
+guesses based on names are therefore becoming more precise for recent
+names, and remain rough for classics. Sex guesses remain reliable for most
 names but not for the growing share of gender-mixed names, and a name's
 association can change over a generation. Regional differences mean the
 same name can also carry different information in different states.
@@ -1914,6 +1954,11 @@ prediction of sex shifts with a larger set of names or a longer time span.
 - Tzioumis, K. (2018).
   [Demographic aspects of first names](https://doi.org/10.1038/sdata.2018.25).
   *Scientific Data, 5*, 180025.
+- US Social Security Administration. National baby-name data (names.zip).
+  <https://www.ssa.gov/oact/babynames/names.zip>. Accessed 16 November 2026.
+- US Social Security Administration. State baby-name data (namesbystate.zip).
+  <https://www.ssa.gov/oact/babynames/state/namesbystate.zip>. Accessed 16
+  November 2026.
 - US Social Security Administration.
   [Background information for popular names](https://www.ssa.gov/oact/babynames/background.html).
   Accessed 16 November 2026.
